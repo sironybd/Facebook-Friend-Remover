@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Facebook Friend Remover",
   "version": "1.1.0",
-  "description": "Scan your loaded Facebook friends and safely remove friends with 0 or 1 visible mutual friend.",
+  "description": "Scan loaded Facebook friends and safely remove friends matching your chosen mutual friend range (0, 1-1, 0-2, 0-10, or 0-N).",
   "permissions": [
     "activeTab",
     "scripting"

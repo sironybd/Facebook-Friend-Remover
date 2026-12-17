@@ -87,7 +87,7 @@ const INSTALL_STEPS = [
     step: '04',
     title: 'Configure and run on Facebook',
     detail:
-      'Open your Facebook Friends page, choose 0 or ≤1 mutual friends and your pause delay, then click Scan Loaded Friends first.',
+      'Open your Facebook Friends page, choose your mutual friend range (0, 1-1, 0-2, 0-10, or 0-N) and pause delay, then click Scan Loaded Friends first.',
   },
 ];
 

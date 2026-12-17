@@ -125,6 +125,17 @@
         gap: 8px;
       }
 
+      .range-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .range-sep {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
       .hint {
         font-size: 11px;
         padding: 6px 8px;
@@ -188,12 +199,16 @@
       }
 
       input[type="number"] {
-        width: 76px;
+        width: 72px;
         text-align: right;
       }
 
+      input[type="number"].range-input {
+        width: 60px;
+      }
+
       select {
-        max-width: 170px;
+        max-width: 175px;
       }
 
       .actions {
@@ -286,7 +301,7 @@
 
       #log,
       #removedList {
-        height: 175px;
+        height: 170px;
         overflow-y: auto;
         background: var(--log-bg);
         color: var(--log-text);
@@ -360,11 +375,23 @@
         Dry Run is ON (safe preview). Turn this OFF to actually unfriend.
       </div>
       <div class="row">
-        <label for="maxMutualSelect">Mutual Friends Target</label>
-        <select id="maxMutualSelect">
-          <option value="0" selected>0 mutual friends only</option>
-          <option value="1">0 or 1 mutual friend</option>
+        <label for="mutualPreset">Mutual Friends Filter</label>
+        <select id="mutualPreset">
+          <option value="0-0" selected>0 mutual friends only</option>
+          <option value="1-1">1 to 1 mutual friend</option>
+          <option value="0-1">0 to 1 mutual friend</option>
+          <option value="0-2">0 to 2 mutual friends</option>
+          <option value="0-10">0 to 10 mutual friends</option>
+          <option value="custom">Custom (0 to N)</option>
         </select>
+      </div>
+      <div class="row">
+        <label for="minMutualInput">Mutual Range (Min – Max)</label>
+        <div class="range-group">
+          <input id="minMutualInput" class="range-input" type="number" min="0" max="5000" value="0" />
+          <span class="range-sep">to</span>
+          <input id="maxMutualInput" class="range-input" type="number" min="0" max="5000" value="0" />
+        </div>
       </div>
       <div class="row">
         <label for="pauseSeconds">Pause Between Removals (sec)</label>
