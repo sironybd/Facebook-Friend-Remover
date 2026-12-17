@@ -125,14 +125,14 @@
         gap: 8px;
       }
 
-      .range-group {
+      .less-than-group {
         display: flex;
         align-items: center;
         gap: 6px;
       }
 
-      .range-sep {
-        font-size: 12px;
+      .less-than-hint {
+        font-size: 11px;
         color: var(--muted);
       }
 
@@ -203,12 +203,8 @@
         text-align: right;
       }
 
-      input[type="number"].range-input {
-        width: 60px;
-      }
-
       select {
-        max-width: 175px;
+        max-width: 185px;
       }
 
       .actions {
@@ -301,7 +297,7 @@
 
       #log,
       #removedList {
-        height: 170px;
+        height: 175px;
         overflow-y: auto;
         background: var(--log-bg);
         color: var(--log-text);
@@ -320,6 +316,10 @@
 
       .log-entry {
         margin-bottom: 4px;
+      }
+
+      .log-muted {
+        color: #94a3b8;
       }
 
       .log-warn {
@@ -354,7 +354,7 @@
         <span class="stat-label">Loaded</span>
       </div>
       <div class="stat-box">
-        <span id="zeroMutualCount" class="stat-value">0</span>
+        <span id="matchedCount" class="stat-value">0</span>
         <span id="targetStatLabel" class="stat-label">0 Mutuals</span>
       </div>
       <div class="stat-box">
@@ -375,22 +375,17 @@
         Dry Run is ON (safe preview). Turn this OFF to actually unfriend.
       </div>
       <div class="row">
-        <label for="mutualPreset">Mutual Friends Filter</label>
-        <select id="mutualPreset">
-          <option value="0-0" selected>0 mutual friends only</option>
-          <option value="1-1">1 to 1 mutual friend</option>
-          <option value="0-1">0 to 1 mutual friend</option>
-          <option value="0-2">0 to 2 mutual friends</option>
-          <option value="0-10">0 to 10 mutual friends</option>
-          <option value="custom">Custom (0 to N)</option>
+        <label for="mutualMode">Mutual Friends</label>
+        <select id="mutualMode">
+          <option value="zero" selected>0 mutual friends</option>
+          <option value="less_than">Less than N mutuals...</option>
         </select>
       </div>
-      <div class="row">
-        <label for="minMutualInput">Mutual Range (Min – Max)</label>
-        <div class="range-group">
-          <input id="minMutualInput" class="range-input" type="number" min="0" max="5000" value="0" />
-          <span class="range-sep">to</span>
-          <input id="maxMutualInput" class="range-input" type="number" min="0" max="5000" value="0" />
+      <div id="lessThanRow" class="row" style="display: none;">
+        <label for="lessThanInput">Less than (&lt;)</label>
+        <div class="less-than-group">
+          <input id="lessThanInput" type="number" min="1" max="5000" value="5" />
+          <span id="lessThanHint" class="less-than-hint">(0–4 mutuals)</span>
         </div>
       </div>
       <div class="row">

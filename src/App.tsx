@@ -14,6 +14,8 @@ import {
   FolderOpen,
 } from 'lucide-react';
 
+import ExtensionPreview from './components/ExtensionPreview';
+
 import manifestRaw from '../facebook-friend-remover/manifest.json?raw';
 import popupHtmlRaw from '../facebook-friend-remover/popup.html?raw';
 import popupJsRaw from '../facebook-friend-remover/popup.js?raw';
@@ -43,12 +45,12 @@ const EXTENSION_FILES: ExtensionFile[] = [
   },
   {
     name: 'popup.js',
-    role: 'Popup state sync, pause & mutual settings, and log exporter',
+    role: '2-option mutual filter, pause setting, and log exporter',
     content: popupJsRaw,
   },
   {
     name: 'content.js',
-    role: 'Semantic DOM scanner, Dry Run highlighter, and paced unfriend loop',
+    role: 'Semantic DOM scanner, mutual-count logger, and paced unfriend loop',
     content: contentJsRaw,
   },
   {
@@ -87,7 +89,7 @@ const INSTALL_STEPS = [
     step: '04',
     title: 'Configure and run on Facebook',
     detail:
-      'Open your Facebook Friends page, choose your mutual friend range (0, 1-1, 0-2, 0-10, or 0-N) and pause delay, then click Scan Loaded Friends first.',
+      'Open your Facebook Friends page, choose 0 mutual friends or Less than N mutuals, set your pause delay, and click Scan Loaded Friends first.',
   },
 ];
 
@@ -190,6 +192,12 @@ export default function App() {
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
             <a
+              href="#preview"
+              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              Popup Preview
+            </a>
+            <a
               href="#files"
               className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
             >
@@ -228,51 +236,83 @@ export default function App() {
       </header>
 
       <main className="max-w-6xl w-full mx-auto px-6 py-8 flex-1 space-y-10">
-        <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex items-start gap-5 max-w-2xl">
-            <img
-              src={icon128Url}
-              alt="Facebook Friend Remover logo"
-              className="w-16 h-16 rounded-xl shrink-0 hidden sm:block"
-            />
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs text-slate-500 font-medium tabular-nums">
-                <span>Manifest V3</span>
-                <span aria-hidden="true">·</span>
-                <span>5 files + 3 icons in facebook-friend-remover/</span>
-                <span aria-hidden="true">·</span>
-                <span>{(totalCodeBytes / 1024).toFixed(1)} KB code</span>
+        <section
+          id="preview"
+          className="bg-white border border-slate-200 rounded-xl p-6 md:p-8 grid grid-cols-1 lg:grid-cols-[1fr_390px] items-center gap-8"
+        >
+          <div className="space-y-5">
+            <div className="flex items-start gap-4">
+              <img
+                src={icon128Url}
+                alt="Facebook Friend Remover logo"
+                className="w-14 h-14 rounded-xl shrink-0"
+              />
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium tabular-nums">
+                  <span>Manifest V3</span>
+                  <span aria-hidden="true">·</span>
+                  <span>5 files + 3 icons in facebook-friend-remover/</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{(totalCodeBytes / 1024).toFixed(1)} KB code</span>
+                </div>
+                <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 text-balance">
+                  Preview &amp; download Facebook Friend Remover
+                </h1>
               </div>
-              <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 text-balance">
-                Download Facebook Friend Remover
-              </h1>
-              <p className="text-sm md:text-base text-slate-600 leading-relaxed">
-                Package the complete extension, icons, and{' '}
-                <code className="text-slate-900 font-medium">README.md</code>{' '}
-                into{' '}
-                <code className="text-slate-900 font-medium">
-                  facebook-friend-remover.zip
-                </code>{' '}
-                ready for Chrome and GitHub.
-              </p>
-              {zipError && (
-                <p className="text-sm text-red-600 font-medium" role="alert">
-                  Error: {zipError}
-                </p>
-              )}
             </div>
+
+            <p className="text-sm md:text-base text-slate-600 leading-relaxed max-w-xl">
+              Test the interactive extension popup on the right before downloading. Choose
+              between <strong>0 mutual friends</strong> or{' '}
+              <strong>Less than N mutuals</strong>, configure your pause delay, and see how
+              every scanned friend and mutual count is logged.
+            </p>
+
+            <ul className="space-y-2 text-sm text-slate-600">
+              <li>
+                <strong>Simple 2-option filter:</strong> Target 0 mutual friends only, or
+                reveal the custom threshold to match fewer than N mutuals.
+              </li>
+              <li>
+                <strong>Per-friend log visibility:</strong> Logs each friend&apos;s name, exact
+                mutual friend count, and whether they were selected or skipped.
+              </li>
+              <li>
+                <strong>Paced removal:</strong> Customizable pause seconds between each
+                unfriend plus automatic safety cooldowns.
+              </li>
+            </ul>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={handleDownloadZip}
+                disabled={isZipping}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#1877F2] hover:bg-[#166FE5] rounded-lg transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1877F2]"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span>Download Folder (.zip)</span>
+              </button>
+              <a
+                href="#files"
+                className="inline-flex items-center justify-center px-4 py-3 text-sm font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                Inspect Source Files
+              </a>
+            </div>
+
+            {zipError && (
+              <p className="text-sm text-red-600 font-medium" role="alert">
+                Error: {zipError}
+              </p>
+            )}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={handleDownloadZip}
-              disabled={isZipping}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#1877F2] hover:bg-[#166FE5] rounded-lg transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1877F2]"
-            >
-              <Download className="w-4 h-4 shrink-0" />
-              <span>Download Folder (.zip)</span>
-            </button>
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-slate-500 text-center">
+              Interactive Extension Popup Preview (sample data)
+            </div>
+            <ExtensionPreview />
           </div>
         </section>
 

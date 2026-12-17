@@ -4,7 +4,7 @@
   }
   window.__fbFriendRemoverLoaded = true;
 
-  const MAX_LOGS = 300;
+  const MAX_LOGS = 500;
   const MUTUAL_REGEX = /mutual friends?/i;
   const HUD_ID = "facebook-friend-remover-hud";
 
@@ -13,8 +13,8 @@
     shouldStop: false,
     isScrolling: false,
     dryRun: true,
-    minMutual: 0,
-    maxMutual: 0,
+    mutualMode: "zero",
+    lessThan: 5,
     pauseSeconds: 10,
     phase: "Idle",
     scanned: 0,
@@ -360,11 +360,22 @@
     return /\bmutual\s+friend\b/i.test(cardText) ? 1 : 2;
   }
 
-  function formatRangeText(minMutual, maxMutual) {
-    if (minMutual === maxMutual) {
-      return `${minMutual} mutual friend${minMutual === 1 ? "" : "s"}`;
+  function normalizeFilter(mutualMode, lessThan) {
+    const mode = mutualMode === "less_than" ? "less_than" : "zero";
+    const parsedLess = parseInt(lessThan, 10);
+    const limit = Number.isFinite(parsedLess) && parsedLess >= 1 ? Math.min(5000, parsedLess) : 5;
+    return { mode, limit };
+  }
+
+  function matchesMutualFilter(mutualCount, mode, limit) {
+    if (mode === "less_than") {
+      return mutualCount < limit;
     }
-    return `${minMutual}–${maxMutual} mutual friends`;
+    return mutualCount === 0;
+  }
+
+  function formatRuleLabel(mode, limit) {
+    return mode === "less_than" ? `< ${limit} mutuals` : "0 mutuals";
   }
 
   function clearHighlights() {
@@ -644,47 +655,47 @@
     return true;
   }
 
-  function normalizeRange(minMutual, maxMutual) {
-    const minVal = Math.max(0, Number(minMutual) || 0);
-    const maxVal = Math.max(minVal, Number.isFinite(Number(maxMutual)) ? Number(maxMutual) : minVal);
-    return { minVal, maxVal };
-  }
-
-  function runScan(highlightMatches, minMutual = state.minMutual, maxMutual = state.maxMutual) {
+  function runScan(highlightMatches, mutualMode = state.mutualMode, lessThan = state.lessThan) {
     clearHighlights();
-    const { minVal, maxVal } = normalizeRange(minMutual, maxMutual);
-    state.minMutual = minVal;
-    state.maxMutual = maxVal;
+    const { mode, limit } = normalizeFilter(mutualMode, lessThan);
+    state.mutualMode = mode;
+    state.lessThan = limit;
 
     const friends = scanLoadedFriends();
-    const candidates = friends.filter(
-      (f) => f.mutualCount >= minVal && f.mutualCount <= maxVal
-    );
+    const candidates = friends.filter((f) => matchesMutualFilter(f.mutualCount, mode, limit));
 
     state.scanned = friends.length;
     state.matchedCount = candidates.length;
 
-    if (highlightMatches) {
-      for (const c of candidates) {
-        setCardBorder(c.card, "#ef4444");
-      }
-    }
-
-    const rangeLabel = formatRangeText(minVal, maxVal);
-    pushLog(`Scan complete: ${friends.length} loaded, ${candidates.length} matching (${rangeLabel}).`);
+    const ruleText = formatRuleLabel(mode, limit);
+    pushLog(`Scan complete: ${friends.length} loaded, ${candidates.length} matched (${ruleText}).`);
 
     if (friends.length === 0) {
       pushLog(
         "No friend cards detected. Open facebook.com/<your-name>/friends and make sure friend cards are visible.",
         "warn"
       );
-    } else if (candidates.length === 0) {
-      pushLog(`No loaded friends in range (${rangeLabel}). Scroll down to load more.`, "warn");
-    } else {
-      for (const c of candidates) {
-        const mutualLabel = `${c.mutualCount} mutual${c.mutualCount === 1 ? "" : "s"}`;
-        pushLog(`${mutualLabel}: ${c.name}`, highlightMatches ? "warn" : "info");
+      return candidates;
+    }
+
+    for (const f of friends) {
+      const isMatch = matchesMutualFilter(f.mutualCount, mode, limit);
+      const countText = `${f.mutualCount} mutual${f.mutualCount === 1 ? "" : "s"}`;
+
+      if (isMatch) {
+        if (highlightMatches) {
+          setCardBorder(f.card, "#ef4444");
+        }
+        const reason = mode === "less_than" ? `< ${limit}` : "= 0";
+        pushLog(`✓ Selected: ${f.name} (${countText}, ${reason})`, highlightMatches ? "warn" : "info");
+      } else {
+        const skipReason = mode === "less_than" ? `>= ${limit}` : "> 0";
+        pushLog(`Skip: ${f.name} (${countText}, ${skipReason})`, "muted");
       }
+    }
+
+    if (candidates.length === 0) {
+      pushLog(`No loaded friends matched (${ruleText}). Scroll down to load more.`, "warn");
     }
 
     return candidates;
@@ -709,7 +720,7 @@
         await interruptibleSleep(randomBetween(1400, 2100));
       }
       if (!state.shouldStop) {
-        runScan(state.dryRun, state.minMutual, state.maxMutual);
+        runScan(state.dryRun, state.mutualMode, state.lessThan);
       }
     } finally {
       state.isScrolling = false;
@@ -720,17 +731,17 @@
     }
   }
 
-  async function runAutomation(dryRun, minMutual, maxMutual, pauseSeconds, maxRemovals) {
+  async function runAutomation(dryRun, mutualMode, lessThan, pauseSeconds, maxRemovals) {
     if (state.isRunning || state.isScrolling) return;
 
-    const { minVal, maxVal } = normalizeRange(minMutual, maxMutual);
+    const { mode, limit } = normalizeFilter(mutualMode, lessThan);
 
     ensureHud();
     state.isRunning = true;
     state.shouldStop = false;
     state.dryRun = dryRun;
-    state.minMutual = minVal;
-    state.maxMutual = maxVal;
+    state.mutualMode = mode;
+    state.lessThan = limit;
     state.pauseSeconds = Math.min(120, Math.max(3, Number(pauseSeconds) || 10));
     state.phase = dryRun ? "Dry Run" : "Scanning";
     updateHud();
@@ -742,12 +753,12 @@
           "Dry Run is ON — highlighting matching friends only. Turn OFF Dry Run to remove friends.",
           "warn"
         );
-        runScan(true, minVal, maxVal);
+        runScan(true, mode, limit);
         return;
       }
 
       clearHighlights();
-      const candidates = runScan(false, minVal, maxVal);
+      const candidates = runScan(false, mode, limit);
 
       if (candidates.length === 0) {
         pushLog("No matching friends found to remove.", "warn");
@@ -755,9 +766,9 @@
       }
 
       const targetList = candidates.slice(0, maxRemovals);
-      const rangeLabel = formatRangeText(minVal, maxVal);
+      const ruleText = formatRuleLabel(mode, limit);
       pushLog(
-        `Starting live removal (${targetList.length} queued, filter: ${rangeLabel}, max ${maxRemovals}, ~${state.pauseSeconds}s pause).`,
+        `Starting live removal (${targetList.length} selected, rule: ${ruleText}, max ${maxRemovals}, ~${state.pauseSeconds}s pause).`,
         "info"
       );
 
@@ -776,9 +787,12 @@
         }
 
         const candidate = targetList[i];
+        const countText = `${candidate.mutualCount} mutual${candidate.mutualCount === 1 ? "" : "s"}`;
+        const ruleNote = mode === "less_than" ? `< ${limit}` : "= 0";
+
         state.phase = `Removing ${candidate.name} (${i + 1}/${targetList.length})`;
         updateHud();
-        pushLog(`Processing (${i + 1}/${targetList.length}): ${candidate.name} (${candidate.mutualCount} mutual${candidate.mutualCount === 1 ? "" : "s"})...`);
+        pushLog(`Processing (${i + 1}/${targetList.length}): ${candidate.name} (${countText}, ${ruleNote})...`);
 
         try {
           const ok = await unfriendOne(candidate);
@@ -794,7 +808,10 @@
               name: candidate.name,
               time: timestamp()
             });
-            pushLog(`✓ Removed: ${candidate.name} (${sessionRemoved}/${maxRemovals})`, "success");
+            pushLog(
+              `✓ Removed: ${candidate.name} (${countText}) — ${sessionRemoved}/${maxRemovals}`,
+              "success"
+            );
           }
         } catch (err) {
           consecutiveFailures += 1;
@@ -851,10 +868,10 @@
       case "GET_STATUS": {
         if (!state.isRunning && !state.isScrolling) {
           if (typeof message.dryRun === "boolean") state.dryRun = message.dryRun;
-          if (message.minMutual !== undefined || message.maxMutual !== undefined) {
-            const { minVal, maxVal } = normalizeRange(message.minMutual, message.maxMutual);
-            state.minMutual = minVal;
-            state.maxMutual = maxVal;
+          if (message.mutualMode !== undefined || message.lessThan !== undefined) {
+            const { mode, limit } = normalizeFilter(message.mutualMode, message.lessThan);
+            state.mutualMode = mode;
+            state.lessThan = limit;
           }
         }
         sendResponse({ state: getSnapshot() });
@@ -864,7 +881,7 @@
       case "SCAN": {
         if (!state.isRunning && !state.isScrolling) {
           state.dryRun = Boolean(message.dryRun);
-          runScan(state.dryRun, message.minMutual, message.maxMutual);
+          runScan(state.dryRun, message.mutualMode, message.lessThan);
         }
         sendResponse({ state: getSnapshot() });
         break;
@@ -873,9 +890,9 @@
       case "SCROLL_MORE": {
         if (!state.isRunning && !state.isScrolling) {
           state.dryRun = Boolean(message.dryRun);
-          const { minVal, maxVal } = normalizeRange(message.minMutual, message.maxMutual);
-          state.minMutual = minVal;
-          state.maxMutual = maxVal;
+          const { mode, limit } = normalizeFilter(message.mutualMode, message.lessThan);
+          state.mutualMode = mode;
+          state.lessThan = limit;
           autoScrollFriends(4);
         }
         sendResponse({ state: getSnapshot() });
@@ -888,8 +905,8 @@
           const maxRemovals = Math.max(1, Number(message.maxRemovals) || 50);
           runAutomation(
             Boolean(message.dryRun),
-            message.minMutual,
-            message.maxMutual,
+            message.mutualMode,
+            message.lessThan,
             pauseSeconds,
             maxRemovals
           );

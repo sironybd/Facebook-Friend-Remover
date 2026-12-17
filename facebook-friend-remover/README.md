@@ -1,11 +1,11 @@
 # Facebook Friend Remover
 
-A lightweight **Manifest V3** Chrome Extension that scans your loaded Facebook Friends list, highlights friends matching your chosen mutual friend range (**0**, **1 to 1**, **0 to 1**, **0 to 2**, **0 to 10**, or custom **0 to N**), and safely removes them one by one using configurable human-like pauses and session limits.
+A lightweight **Manifest V3** Chrome Extension that scans your loaded Facebook Friends list, filters friends with **0 mutual friends** or **less than N mutual friends**, and safely removes them one by one using configurable human-like pauses and session limits.
 
 ## Features
 
 - **Zero Fragile Selectors**: Identifies friend cards, menus, and confirmation dialogs using semantic ARIA roles (`role="button"`, `role="menuitem"`, `role="dialog"`), `aria-label`, and relative DOM traversal instead of Facebook's obfuscated CSS classes.
-- **Flexible Mutual Friend Filter**: Pick presets (**0 only**, **1 to 1**, **0 to 1**, **0 to 2**, **0 to 10**) or enter any custom **Min to Max** (`0 to N`) mutual friend range.
+- **Simple 2-Option Mutual Filter**: Choose between **0 mutual friends** or **Less than N mutuals...** (revealing an input to match any friend with fewer than `N` mutual friends).
 - **Dry Run Mode (Default ON)**: Safely highlights matching friend cards in red and logs their names without clicking anything.
 - **Human-Like Pacing & Rate Limiting**:
   - Configurable **Pause Between Removals (sec)** setting (defaults to `10` seconds, with a small 0–2s natural jitter).
@@ -46,7 +46,7 @@ facebook-friend-remover/
 1. Open your Facebook Friends page (for example, `https://www.facebook.com/<your-username>/friends` or `https://www.facebook.com/friends/list`).
 2. Click the **Facebook Friend Remover** icon in your Chrome toolbar.
 3. Click **Load More (Scroll)** or manually scroll down the page to load friend cards into the DOM.
-4. Choose your **Mutual Friends Filter** preset (`0 only`, `1 to 1`, `0 to 1`, `0 to 2`, `0 to 10`, or `Custom 0 to N`) or enter a custom Min–Max range, plus your **Pause Between Removals (sec)**.
+4. Choose **0 mutual friends** or **Less than N mutuals...** (and enter `N`), plus your **Pause Between Removals (sec)**.
 5. Click **Scan Loaded Friends** with **Dry Run** enabled to highlight matching friends in red and verify the detected list.
 6. When ready to remove them, toggle **Dry Run** **OFF**, verify **Max Removals per Session**, and click **Start Unfriending**.
 7. Use the **Stop** button in either the popup or the bottom-right page overlay at any time to halt immediately.

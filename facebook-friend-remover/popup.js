@@ -4,14 +4,15 @@ const startBtn = document.getElementById("startBtn");
 const stopBtn = document.getElementById("stopBtn");
 const dryRunToggle = document.getElementById("dryRunToggle");
 const dryRunHint = document.getElementById("dryRunHint");
-const mutualPreset = document.getElementById("mutualPreset");
-const minMutualInput = document.getElementById("minMutualInput");
-const maxMutualInput = document.getElementById("maxMutualInput");
+const mutualModeSelect = document.getElementById("mutualMode");
+const lessThanRow = document.getElementById("lessThanRow");
+const lessThanInput = document.getElementById("lessThanInput");
+const lessThanHint = document.getElementById("lessThanHint");
 const pauseSecondsInput = document.getElementById("pauseSeconds");
 const maxRemovalsInput = document.getElementById("maxRemovals");
 const statusBadge = document.getElementById("statusBadge");
 const scannedCountEl = document.getElementById("scannedCount");
-const zeroMutualCountEl = document.getElementById("zeroMutualCount");
+const matchedCountEl = document.getElementById("matchedCount");
 const targetStatLabel = document.getElementById("targetStatLabel");
 const removedCountEl = document.getElementById("removedCount");
 const logEl = document.getElementById("log");
@@ -25,22 +26,13 @@ let activeTabId = null;
 let latestState = null;
 let activeTab = "log";
 
-const PRESET_MAP = {
-  "0-0": [0, 0],
-  "1-1": [1, 1],
-  "0-1": [0, 1],
-  "0-2": [0, 2],
-  "0-10": [0, 10]
-};
-
 function getSettings() {
-  const parsedMin = parseInt(minMutualInput.value, 10);
-  const minMutual = Number.isFinite(parsedMin) && parsedMin >= 0 ? Math.min(5000, parsedMin) : 0;
-
-  const parsedMaxMutual = parseInt(maxMutualInput.value, 10);
-  const rawMaxMutual =
-    Number.isFinite(parsedMaxMutual) && parsedMaxMutual >= 0 ? Math.min(5000, parsedMaxMutual) : 0;
-  const maxMutual = Math.max(minMutual, rawMaxMutual);
+  const mutualMode = mutualModeSelect.value === "less_than" ? "less_than" : "zero";
+  const parsedLessThan = parseInt(lessThanInput.value, 10);
+  const lessThan =
+    Number.isFinite(parsedLessThan) && parsedLessThan >= 1
+      ? Math.min(5000, parsedLessThan)
+      : 5;
 
   const parsedPause = parseInt(pauseSecondsInput.value, 10);
   const pauseSeconds =
@@ -52,24 +44,11 @@ function getSettings() {
 
   return {
     dryRun: dryRunToggle.checked,
-    minMutual,
-    maxMutual,
+    mutualMode,
+    lessThan,
     pauseSeconds,
     maxRemovals
   };
-}
-
-function syncPresetFromInputs() {
-  const { minMutual, maxMutual } = getSettings();
-  const key = `${minMutual}-${maxMutual}`;
-  mutualPreset.value = PRESET_MAP[key] ? key : "custom";
-}
-
-function formatMutualLabel(minMutual, maxMutual) {
-  if (minMutual === maxMutual) {
-    return minMutual === 1 ? "1 Mutual" : `${minMutual} Mutuals`;
-  }
-  return `${minMutual}–${maxMutual} Mutuals`;
 }
 
 function appendLog(message, level = "info") {
@@ -111,9 +90,18 @@ function renderRemovedFriends(removedFriends = []) {
 
 function syncSettingsUI() {
   const isDry = dryRunToggle.checked;
-  const { minMutual, maxMutual } = getSettings();
+  const { mutualMode, lessThan } = getSettings();
+  const isLessThan = mutualMode === "less_than";
+
+  lessThanRow.style.display = isLessThan ? "flex" : "none";
+  if (lessThan === 1) {
+    lessThanHint.textContent = "(0 mutuals only)";
+  } else {
+    lessThanHint.textContent = `(0–${lessThan - 1} mutuals)`;
+  }
+
   dryRunHint.style.display = isDry ? "block" : "none";
-  targetStatLabel.textContent = formatMutualLabel(minMutual, maxMutual);
+  targetStatLabel.textContent = isLessThan ? `< ${lessThan} Mutuals` : "0 Mutuals";
   startBtn.textContent = isDry ? "Highlight Matches" : "Start Unfriending";
 }
 
@@ -132,7 +120,7 @@ function updateUI(state) {
 
   const isBusy = Boolean(state.isRunning || state.isScrolling);
   scannedCountEl.textContent = String(state.scanned ?? 0);
-  zeroMutualCountEl.textContent = String(state.matchedCount ?? 0);
+  matchedCountEl.textContent = String(state.matchedCount ?? 0);
   removedCountEl.textContent = String(state.removed ?? 0);
   statusBadge.textContent = state.phase || (isBusy ? "Running" : "Idle");
 
@@ -140,9 +128,8 @@ function updateUI(state) {
   scanBtn.disabled = isBusy;
   startBtn.disabled = isBusy;
   dryRunToggle.disabled = isBusy;
-  mutualPreset.disabled = isBusy;
-  minMutualInput.disabled = isBusy;
-  maxMutualInput.disabled = isBusy;
+  mutualModeSelect.disabled = isBusy;
+  lessThanInput.disabled = isBusy;
   pauseSecondsInput.disabled = isBusy;
   maxRemovalsInput.disabled = isBusy;
   stopBtn.disabled = !isBusy;
@@ -151,16 +138,15 @@ function updateUI(state) {
     if (typeof state.dryRun === "boolean") {
       dryRunToggle.checked = state.dryRun;
     }
-    if (typeof state.minMutual === "number") {
-      minMutualInput.value = String(state.minMutual);
+    if (state.mutualMode === "zero" || state.mutualMode === "less_than") {
+      mutualModeSelect.value = state.mutualMode;
     }
-    if (typeof state.maxMutual === "number") {
-      maxMutualInput.value = String(state.maxMutual);
+    if (typeof state.lessThan === "number") {
+      lessThanInput.value = String(state.lessThan);
     }
     if (typeof state.pauseSeconds === "number") {
       pauseSecondsInput.value = String(state.pauseSeconds);
     }
-    syncPresetFromInputs();
   }
 
   syncSettingsUI();
@@ -215,46 +201,32 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 
 dryRunToggle.addEventListener("change", syncSettingsUI);
 
-mutualPreset.addEventListener("change", () => {
-  const preset = PRESET_MAP[mutualPreset.value];
-  if (preset) {
-    minMutualInput.value = String(preset[0]);
-    maxMutualInput.value = String(preset[1]);
-  } else {
-    minMutualInput.value = "0";
-    if (Number(maxMutualInput.value) < 1) {
-      maxMutualInput.value = "5";
-    }
-    maxMutualInput.focus();
-    maxMutualInput.select();
-  }
+mutualModeSelect.addEventListener("change", () => {
   syncSettingsUI();
+  if (mutualModeSelect.value === "less_than") {
+    lessThanInput.focus();
+    lessThanInput.select();
+  }
 });
 
-function handleRangeInputChange() {
-  const minVal = Math.max(0, parseInt(minMutualInput.value, 10) || 0);
-  const maxVal = Math.max(0, parseInt(maxMutualInput.value, 10) || 0);
-  if (maxVal < minVal) {
-    maxMutualInput.value = String(minVal);
-  }
-  syncPresetFromInputs();
+lessThanInput.addEventListener("input", syncSettingsUI);
+lessThanInput.addEventListener("change", () => {
+  const { lessThan } = getSettings();
+  lessThanInput.value = String(lessThan);
   syncSettingsUI();
-}
-
-minMutualInput.addEventListener("change", handleRangeInputChange);
-maxMutualInput.addEventListener("change", handleRangeInputChange);
+});
 
 tabLogBtn.addEventListener("click", () => switchTab("log"));
 tabRemovedBtn.addEventListener("click", () => switchTab("removed"));
 
 scrollBtn.addEventListener("click", async () => {
-  const { dryRun, minMutual, maxMutual } = getSettings();
+  const { dryRun, mutualMode, lessThan } = getSettings();
   try {
     const response = await sendCommand({
       type: "SCROLL_MORE",
       dryRun,
-      minMutual,
-      maxMutual
+      mutualMode,
+      lessThan
     });
     updateUI(response?.state);
   } catch (err) {
@@ -263,16 +235,15 @@ scrollBtn.addEventListener("click", async () => {
 });
 
 scanBtn.addEventListener("click", async () => {
-  const { dryRun, minMutual, maxMutual } = getSettings();
-  minMutualInput.value = String(minMutual);
-  maxMutualInput.value = String(maxMutual);
+  const { dryRun, mutualMode, lessThan } = getSettings();
+  lessThanInput.value = String(lessThan);
 
   try {
     const response = await sendCommand({
       type: "SCAN",
       dryRun,
-      minMutual,
-      maxMutual
+      mutualMode,
+      lessThan
     });
     updateUI(response?.state);
   } catch (err) {
@@ -281,9 +252,8 @@ scanBtn.addEventListener("click", async () => {
 });
 
 startBtn.addEventListener("click", async () => {
-  const { dryRun, minMutual, maxMutual, pauseSeconds, maxRemovals } = getSettings();
-  minMutualInput.value = String(minMutual);
-  maxMutualInput.value = String(maxMutual);
+  const { dryRun, mutualMode, lessThan, pauseSeconds, maxRemovals } = getSettings();
+  lessThanInput.value = String(lessThan);
   pauseSecondsInput.value = String(pauseSeconds);
   maxRemovalsInput.value = String(maxRemovals);
 
@@ -291,8 +261,8 @@ startBtn.addEventListener("click", async () => {
     const response = await sendCommand({
       type: "START",
       dryRun,
-      minMutual,
-      maxMutual,
+      mutualMode,
+      lessThan,
       pauseSeconds,
       maxRemovals
     });
@@ -348,21 +318,20 @@ clearLogBtn.addEventListener("click", async () => {
 });
 
 document.addEventListener("DOMContentLoaded", async () => {
-  syncPresetFromInputs();
   syncSettingsUI();
   switchTab(activeTab);
 
   try {
-    const { dryRun, minMutual, maxMutual } = getSettings();
+    const { dryRun, mutualMode, lessThan } = getSettings();
     const response = await sendCommand({
       type: "GET_STATUS",
       dryRun,
-      minMutual,
-      maxMutual
+      mutualMode,
+      lessThan
     });
     updateUI(response?.state);
     if (!response?.state?.logs?.length) {
-      appendLog("Ready. Select mutual range (0, 1-1, 0-2, 0-10, or 0-N) & pause, then Scan.");
+      appendLog("Ready. Choose 0 mutuals or Less than N mutuals, then click Scan.");
     }
   } catch (err) {
     scrollBtn.disabled = true;
