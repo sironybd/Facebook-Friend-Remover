@@ -258,21 +258,23 @@
         align-items: center;
         justify-content: space-between;
         margin-bottom: 6px;
-        gap: 8px;
+        gap: 6px;
       }
 
       .tabs {
         display: flex;
         gap: 4px;
+        min-width: 0;
       }
 
       .tab-btn {
         background: transparent;
         color: var(--muted);
-        padding: 3px 8px;
-        font-size: 11.5px;
+        padding: 3px 7px;
+        font-size: 11px;
         font-weight: 600;
         border-radius: 5px;
+        white-space: nowrap;
       }
 
       .tab-btn.active {
@@ -283,7 +285,9 @@
 
       .log-links {
         display: flex;
-        gap: 10px;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
       }
 
       .link-btn {
@@ -291,8 +295,9 @@
         border: none;
         color: var(--primary);
         font-size: 11px;
-        padding: 0;
+        padding: 2px 3px;
         cursor: pointer;
+        white-space: nowrap;
       }
 
       #log,

@@ -30,7 +30,7 @@
     return new Date().toTimeString().slice(0, 8);
   }
 
-  function pushLog(message, level = "info") {
+  function appendLogSilent(message, level = "info") {
     state.logs.push({
       text: `[${timestamp()}] ${message}`,
       level
@@ -38,6 +38,10 @@
     if (state.logs.length > MAX_LOGS) {
       state.logs.shift();
     }
+  }
+
+  function pushLog(message, level = "info") {
+    appendLogSilent(message, level);
     updateHud();
     broadcastState();
   }
@@ -668,36 +672,38 @@
     state.matchedCount = candidates.length;
 
     const ruleText = formatRuleLabel(mode, limit);
-    pushLog(`Scan complete: ${friends.length} loaded, ${candidates.length} matched (${ruleText}).`);
+    appendLogSilent(
+      `Scan complete: ${friends.length} loaded, ${candidates.length} selected (${ruleText}).`
+    );
 
     if (friends.length === 0) {
-      pushLog(
+      appendLogSilent(
         "No friend cards detected. Open facebook.com/<your-name>/friends and make sure friend cards are visible.",
         "warn"
       );
+      updateHud();
+      broadcastState();
       return candidates;
     }
 
-    for (const f of friends) {
-      const isMatch = matchesMutualFilter(f.mutualCount, mode, limit);
-      const countText = `${f.mutualCount} mutual${f.mutualCount === 1 ? "" : "s"}`;
-
-      if (isMatch) {
-        if (highlightMatches) {
-          setCardBorder(f.card, "#ef4444");
-        }
-        const reason = mode === "less_than" ? `< ${limit}` : "= 0";
-        pushLog(`✓ Selected: ${f.name} (${countText}, ${reason})`, highlightMatches ? "warn" : "info");
-      } else {
-        const skipReason = mode === "less_than" ? `>= ${limit}` : "> 0";
-        pushLog(`Skip: ${f.name} (${countText}, ${skipReason})`, "muted");
+    for (const c of candidates) {
+      if (highlightMatches) {
+        setCardBorder(c.card, "#ef4444");
       }
+      const countText = `${c.mutualCount} mutual${c.mutualCount === 1 ? "" : "s"}`;
+      const reason = mode === "less_than" ? `< ${limit}` : "= 0";
+      appendLogSilent(
+        `✓ Selected: ${c.name} (${countText}, ${reason})`,
+        highlightMatches ? "warn" : "info"
+      );
     }
 
     if (candidates.length === 0) {
-      pushLog(`No loaded friends matched (${ruleText}). Scroll down to load more.`, "warn");
+      appendLogSilent(`No loaded friends matched (${ruleText}). Scroll down to load more.`, "warn");
     }
 
+    updateHud();
+    broadcastState();
     return candidates;
   }
 

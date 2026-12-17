@@ -80,17 +80,12 @@ export default function ExtensionPreview() {
     setMatchedCount(matches.length);
 
     const ruleText = mutualMode === 'less_than' ? `< ${lessThan} mutuals` : '0 mutuals';
-    addLog(`Scan complete: ${pool.length} loaded, ${matches.length} matched (${ruleText}).`);
+    addLog(`Scan complete: ${pool.length} loaded, ${matches.length} selected (${ruleText}).`);
 
-    for (const friend of pool) {
+    for (const friend of matches) {
       const countText = `${friend.mutuals} mutual${friend.mutuals === 1 ? '' : 's'}`;
-      if (isMatch(friend.mutuals)) {
-        const reason = mutualMode === 'less_than' ? `< ${lessThan}` : '= 0';
-        addLog(`✓ Selected: ${friend.name} (${countText}, ${reason})`, dryRun ? 'warn' : 'info');
-      } else {
-        const skipReason = mutualMode === 'less_than' ? `>= ${lessThan}` : '> 0';
-        addLog(`Skip: ${friend.name} (${countText}, ${skipReason})`, 'muted');
-      }
+      const reason = mutualMode === 'less_than' ? `< ${lessThan}` : '= 0';
+      addLog(`✓ Selected: ${friend.name} (${countText}, ${reason})`, dryRun ? 'warn' : 'info');
     }
 
     return matches;
