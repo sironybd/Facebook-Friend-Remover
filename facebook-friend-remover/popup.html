@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Facebook Friend Remover</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #64748b;
+        --primary: #1877f2;
+        --primary-hover: #166fe5;
+        --danger: #dc2626;
+        --danger-hover: #b91c1c;
+        --warn-bg: #fef3c7;
+        --warn-text: #92400e;
+        --log-bg: #0f172a;
+        --log-text: #e2e8f0;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f172a;
+          --surface: #1e293b;
+          --border: #334155;
+          --text: #f1f5f9;
+          --muted: #94a3b8;
+          --warn-bg: #451a03;
+          --warn-text: #fde68a;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 14px;
+        width: 380px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 13px;
+        background: var(--bg);
+        color: var(--text);
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .logo {
+        width: 22px;
+        height: 22px;
+        border-radius: 5px;
+        flex-shrink: 0;
+      }
+
+      .title {
+        font-size: 14.5px;
+        font-weight: 700;
+        margin: 0;
+      }
+
+      .status-text {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .stat-box {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px;
+        text-align: center;
+      }
+
+      .stat-value {
+        display: block;
+        font-size: 16px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .stat-label {
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin-bottom: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .hint {
+        font-size: 11px;
+        padding: 6px 8px;
+        border-radius: 6px;
+        background: var(--warn-bg);
+        color: var(--warn-text);
+        line-height: 1.35;
+      }
+
+      .switch {
+        position: relative;
+        display: inline-block;
+        width: 40px;
+        height: 22px;
+        flex-shrink: 0;
+      }
+
+      .switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+
+      .slider {
+        position: absolute;
+        cursor: pointer;
+        inset: 0;
+        background-color: #94a3b8;
+        transition: 0.2s;
+        border-radius: 22px;
+      }
+
+      .slider::before {
+        position: absolute;
+        content: "";
+        height: 16px;
+        width: 16px;
+        left: 3px;
+        bottom: 3px;
+        background-color: #ffffff;
+        transition: 0.2s;
+        border-radius: 50%;
+      }
+
+      input:checked + .slider {
+        background-color: var(--primary);
+      }
+
+      input:checked + .slider::before {
+        transform: translateX(18px);
+      }
+
+      input[type="number"],
+      select {
+        padding: 4px 8px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 12.5px;
+      }
+
+      input[type="number"] {
+        width: 76px;
+        text-align: right;
+      }
+
+      select {
+        max-width: 170px;
+      }
+
+      .actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      button {
+        border: none;
+        border-radius: 7px;
+        padding: 9px 10px;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: opacity 0.15s, background-color 0.15s;
+      }
+
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .btn-secondary {
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
+      }
+
+      .btn-primary {
+        background: var(--primary);
+        color: #ffffff;
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        background: var(--primary-hover);
+      }
+
+      .btn-danger {
+        background: var(--danger);
+        color: #ffffff;
+      }
+
+      .btn-danger:hover:not(:disabled) {
+        background: var(--danger-hover);
+      }
+
+      .log-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 6px;
+        gap: 8px;
+      }
+
+      .tabs {
+        display: flex;
+        gap: 4px;
+      }
+
+      .tab-btn {
+        background: transparent;
+        color: var(--muted);
+        padding: 3px 8px;
+        font-size: 11.5px;
+        font-weight: 600;
+        border-radius: 5px;
+      }
+
+      .tab-btn.active {
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
+      }
+
+      .log-links {
+        display: flex;
+        gap: 10px;
+      }
+
+      .link-btn {
+        background: transparent;
+        border: none;
+        color: var(--primary);
+        font-size: 11px;
+        padding: 0;
+        cursor: pointer;
+      }
+
+      #log,
+      #removedList {
+        height: 175px;
+        overflow-y: auto;
+        background: var(--log-bg);
+        color: var(--log-text);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11.5px;
+        line-height: 1.45;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      #removedList {
+        display: none;
+      }
+
+      .log-entry {
+        margin-bottom: 4px;
+      }
+
+      .log-warn {
+        color: #fbbf24;
+      }
+
+      .log-error {
+        color: #f87171;
+      }
+
+      .log-success {
+        color: #4ade80;
+      }
+
+      .empty-removed {
+        color: #94a3b8;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="Facebook Friend Remover" class="logo" />
+        <h1 class="title">Facebook Friend Remover</h1>
+      </div>
+      <span id="statusBadge" class="status-text">Idle</span>
+    </div>
+
+    <div class="stats">
+      <div class="stat-box">
+        <span id="scannedCount" class="stat-value">0</span>
+        <span class="stat-label">Loaded</span>
+      </div>
+      <div class="stat-box">
+        <span id="zeroMutualCount" class="stat-value">0</span>
+        <span id="targetStatLabel" class="stat-label">0 Mutuals</span>
+      </div>
+      <div class="stat-box">
+        <span id="removedCount" class="stat-value">0</span>
+        <span class="stat-label">Removed</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <label for="dryRunToggle">Dry Run (Highlight Only)</label>
+        <label class="switch">
+          <input id="dryRunToggle" type="checkbox" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div id="dryRunHint" class="hint">
+        Dry Run is ON (safe preview). Turn this OFF to actually unfriend.
+      </div>
+      <div class="row">
+        <label for="maxMutualSelect">Mutual Friends Target</label>
+        <select id="maxMutualSelect">
+          <option value="0" selected>0 mutual friends only</option>
+          <option value="1">0 or 1 mutual friend</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="pauseSeconds">Pause Between Removals (sec)</label>
+        <input id="pauseSeconds" type="number" min="3" max="120" value="10" />
+      </div>
+      <div class="row">
+        <label for="maxRemovals">Max Removals per Session</label>
+        <input id="maxRemovals" type="number" min="1" max="500" value="50" />
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="scrollBtn" class="btn-secondary" type="button">
+        Load More (Scroll)
+      </button>
+      <button id="scanBtn" class="btn-secondary" type="button">
+        Scan Loaded Friends
+      </button>
+      <button id="startBtn" class="btn-primary" type="button">
+        Highlight Matches
+      </button>
+      <button id="stopBtn" class="btn-danger" type="button" disabled>
+        Stop
+      </button>
+    </div>
+
+    <div class="log-toolbar">
+      <div class="tabs">
+        <button id="tabLogBtn" class="tab-btn active" type="button">Live Log</button>
+        <button id="tabRemovedBtn" class="tab-btn" type="button">Removed (0)</button>
+      </div>
+      <div class="log-links">
+        <button id="exportLogBtn" class="link-btn" type="button">Save Log</button>
+        <button id="clearLogBtn" class="link-btn" type="button">Clear</button>
+      </div>
+    </div>
+
+    <div id="log"></div>
+    <div id="removedList"></div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

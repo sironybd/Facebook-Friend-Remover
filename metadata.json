@@ -1,0 +1,6 @@
+{
+  "name": "FB Mutual Cleaner Extension Packager",
+  "description": "Download and inspect the Facebook Friend Remover Manifest V3 Chrome Extension bundle.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
