@@ -52,6 +52,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 8px;
         margin-bottom: 10px;
       }
 
@@ -59,6 +60,7 @@
         display: flex;
         align-items: center;
         gap: 8px;
+        min-width: 0;
       }
 
       .logo {
@@ -69,15 +71,47 @@
       }
 
       .title {
-        font-size: 14.5px;
+        font-size: 14px;
         font-weight: 700;
         margin: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .header-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
       }
 
       .status-text {
         font-size: 11px;
         font-weight: 600;
         color: var(--muted);
+        max-width: 96px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .icon-btn {
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .icon-btn.active {
+        background: var(--primary);
+        color: #ffffff;
+        border-color: var(--primary);
       }
 
       .stats {
@@ -115,7 +149,7 @@
         margin-bottom: 10px;
         display: flex;
         flex-direction: column;
-        gap: 9px;
+        gap: 8px;
       }
 
       .row {
@@ -123,6 +157,19 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
+      }
+
+      .setting-label-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+      }
+
+      .setting-sub {
+        font-size: 10.5px;
+        color: var(--muted);
+        line-height: 1.25;
       }
 
       .less-than-group {
@@ -145,11 +192,28 @@
         line-height: 1.35;
       }
 
+      .summary-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-top: 6px;
+        border-top: 1px solid var(--border);
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .summary-text {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
       .switch {
         position: relative;
         display: inline-block;
-        width: 40px;
-        height: 22px;
+        width: 38px;
+        height: 20px;
         flex-shrink: 0;
       }
 
@@ -165,14 +229,14 @@
         inset: 0;
         background-color: #94a3b8;
         transition: 0.2s;
-        border-radius: 22px;
+        border-radius: 20px;
       }
 
       .slider::before {
         position: absolute;
         content: "";
-        height: 16px;
-        width: 16px;
+        height: 14px;
+        width: 14px;
         left: 3px;
         bottom: 3px;
         background-color: #ffffff;
@@ -217,7 +281,7 @@
       button {
         border: none;
         border-radius: 7px;
-        padding: 9px 10px;
+        padding: 8px 10px;
         font-size: 12.5px;
         font-weight: 600;
         cursor: pointer;
@@ -295,6 +359,7 @@
         border: none;
         color: var(--primary);
         font-size: 11px;
+        font-weight: 600;
         padding: 2px 3px;
         cursor: pointer;
         white-space: nowrap;
@@ -302,7 +367,7 @@
 
       #log,
       #removedList {
-        height: 175px;
+        height: 168px;
         overflow-y: auto;
         background: var(--log-bg);
         color: var(--log-text);
@@ -342,6 +407,51 @@
       .empty-removed {
         color: #94a3b8;
       }
+
+      #settingsView {
+        display: none;
+      }
+
+      .settings-title-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+
+      .settings-title {
+        font-size: 13px;
+        font-weight: 700;
+        margin: 0;
+      }
+
+      .saved-pill {
+        font-size: 11px;
+        font-weight: 600;
+        color: #16a34a;
+        opacity: 0;
+        transition: opacity 0.2s;
+      }
+
+      .saved-pill.visible {
+        opacity: 1;
+      }
+
+      .divider {
+        height: 1px;
+        background: var(--border);
+        margin: 2px 0;
+      }
+
+      .settings-footer {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .settings-footer .span-2 {
+        grid-column: span 2;
+      }
     </style>
   </head>
   <body>
@@ -350,87 +460,194 @@
         <img src="icons/icon48.png" alt="Facebook Friend Remover" class="logo" />
         <h1 class="title">Facebook Friend Remover</h1>
       </div>
-      <span id="statusBadge" class="status-text">Idle</span>
-    </div>
-
-    <div class="stats">
-      <div class="stat-box">
-        <span id="scannedCount" class="stat-value">0</span>
-        <span class="stat-label">Loaded</span>
-      </div>
-      <div class="stat-box">
-        <span id="matchedCount" class="stat-value">0</span>
-        <span id="targetStatLabel" class="stat-label">0 Mutuals</span>
-      </div>
-      <div class="stat-box">
-        <span id="removedCount" class="stat-value">0</span>
-        <span class="stat-label">Removed</span>
+      <div class="header-right">
+        <span id="statusBadge" class="status-text">Idle</span>
+        <button id="settingsToggleBtn" class="icon-btn" type="button">Settings</button>
       </div>
     </div>
 
-    <div class="card">
-      <div class="row">
-        <label for="dryRunToggle">Dry Run (Highlight Only)</label>
-        <label class="switch">
-          <input id="dryRunToggle" type="checkbox" checked />
-          <span class="slider"></span>
-        </label>
-      </div>
-      <div id="dryRunHint" class="hint">
-        Dry Run is ON (safe preview). Turn this OFF to actually unfriend.
-      </div>
-      <div class="row">
-        <label for="mutualMode">Mutual Friends</label>
-        <select id="mutualMode">
-          <option value="zero" selected>0 mutual friends</option>
-          <option value="less_than">Less than N mutuals...</option>
-        </select>
-      </div>
-      <div id="lessThanRow" class="row" style="display: none;">
-        <label for="lessThanInput">Less than (&lt;)</label>
-        <div class="less-than-group">
-          <input id="lessThanInput" type="number" min="1" max="5000" value="5" />
-          <span id="lessThanHint" class="less-than-hint">(0–4 mutuals)</span>
+    <div id="mainView">
+      <div class="stats">
+        <div class="stat-box">
+          <span id="scannedCount" class="stat-value">0</span>
+          <span class="stat-label">Loaded</span>
+        </div>
+        <div class="stat-box">
+          <span id="matchedCount" class="stat-value">0</span>
+          <span id="targetStatLabel" class="stat-label">0 Mutuals</span>
+        </div>
+        <div class="stat-box">
+          <span id="removedCount" class="stat-value">0</span>
+          <span class="stat-label">Session</span>
         </div>
       </div>
-      <div class="row">
-        <label for="pauseSeconds">Pause Between Removals (sec)</label>
-        <input id="pauseSeconds" type="number" min="3" max="120" value="10" />
+
+      <div class="card">
+        <div class="row">
+          <label for="dryRunToggle">Dry Run (Highlight Only)</label>
+          <label class="switch">
+            <input id="dryRunToggle" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div id="dryRunHint" class="hint">
+          Dry Run is ON (safe preview). Turn this OFF to actually unfriend.
+        </div>
+        <div class="row">
+          <label for="mutualMode">Mutual Friends</label>
+          <select id="mutualMode">
+            <option value="zero" selected>0 mutual friends</option>
+            <option value="less_than">Less than N mutuals...</option>
+          </select>
+        </div>
+        <div id="lessThanRow" class="row" style="display: none;">
+          <label for="lessThanInput">Less than (&lt;)</label>
+          <div class="less-than-group">
+            <input id="lessThanInput" type="number" min="1" max="5000" value="5" />
+            <span id="lessThanHint" class="less-than-hint">(0–4 mutuals)</span>
+          </div>
+        </div>
+        <div class="row">
+          <label for="pauseSeconds">Pause Between Removals (sec)</label>
+          <input id="pauseSeconds" type="number" min="3" max="120" value="10" />
+        </div>
+        <div class="row">
+          <label for="maxRemovals">Max Removals per Session</label>
+          <input id="maxRemovals" type="number" min="1" max="500" value="50" />
+        </div>
+        <div class="summary-strip">
+          <span id="settingsSummary" class="summary-text">
+            Skip removed: On · Auto-scroll: On
+          </span>
+          <button id="openSettingsLink" class="link-btn" type="button">Edit Settings</button>
+        </div>
       </div>
-      <div class="row">
-        <label for="maxRemovals">Max Removals per Session</label>
-        <input id="maxRemovals" type="number" min="1" max="500" value="50" />
+
+      <div class="actions">
+        <button id="scrollBtn" class="btn-secondary" type="button">
+          Load More (Scroll)
+        </button>
+        <button id="scanBtn" class="btn-secondary" type="button">
+          Scan Loaded Friends
+        </button>
+        <button id="startBtn" class="btn-primary" type="button">
+          Highlight Matches
+        </button>
+        <button id="stopBtn" class="btn-danger" type="button" disabled>
+          Stop
+        </button>
       </div>
+
+      <div class="log-toolbar">
+        <div class="tabs">
+          <button id="tabLogBtn" class="tab-btn active" type="button">Live Log</button>
+          <button id="tabRemovedBtn" class="tab-btn" type="button">Removed (0)</button>
+        </div>
+        <div class="log-links">
+          <button id="exportLogBtn" class="link-btn" type="button">Save Log</button>
+          <button id="clearLogBtn" class="link-btn" type="button">Clear Log</button>
+        </div>
+      </div>
+
+      <div id="log"></div>
+      <div id="removedList"></div>
     </div>
 
-    <div class="actions">
-      <button id="scrollBtn" class="btn-secondary" type="button">
-        Load More (Scroll)
-      </button>
-      <button id="scanBtn" class="btn-secondary" type="button">
-        Scan Loaded Friends
-      </button>
-      <button id="startBtn" class="btn-primary" type="button">
-        Highlight Matches
-      </button>
-      <button id="stopBtn" class="btn-danger" type="button" disabled>
-        Stop
-      </button>
-    </div>
-
-    <div class="log-toolbar">
-      <div class="tabs">
-        <button id="tabLogBtn" class="tab-btn active" type="button">Live Log</button>
-        <button id="tabRemovedBtn" class="tab-btn" type="button">Removed (0)</button>
+    <div id="settingsView">
+      <div class="settings-title-row">
+        <h2 class="settings-title">Extension Settings</h2>
+        <span id="settingsSavedMsg" class="saved-pill">Saved</span>
       </div>
-      <div class="log-links">
-        <button id="exportLogBtn" class="link-btn" type="button">Save Log</button>
-        <button id="clearLogBtn" class="link-btn" type="button">Clear</button>
+
+      <div class="card">
+        <div class="row">
+          <div class="setting-label-wrap">
+            <label for="settingSkipRemoved">Skip Already-Removed Friends</label>
+            <span class="setting-sub">
+              Checks Removed History so restarting never retries removed friends
+            </span>
+          </div>
+          <label class="switch">
+            <input id="settingSkipRemoved" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <div class="setting-label-wrap">
+            <label for="settingSkipFailed">Skip Failed Cards on Retry</label>
+            <span class="setting-sub">
+              Skips profiles that errored earlier in this session
+            </span>
+          </div>
+          <label class="switch">
+            <input id="settingSkipFailed" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <div class="setting-label-wrap">
+            <label for="settingAutoScroll">Auto-Scroll When Batch Ends</label>
+            <span class="setting-sub">
+              Scrolls down to load more matches until Max Removals
+            </span>
+          </div>
+          <label class="switch">
+            <input id="settingAutoScroll" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="row">
+          <label for="settingPauseSeconds">Pause Between Removals (sec)</label>
+          <input id="settingPauseSeconds" type="number" min="3" max="120" value="10" />
+        </div>
+
+        <div class="row">
+          <div class="setting-label-wrap">
+            <label for="settingJitterSeconds">Random Extra Delay (0–N sec)</label>
+            <span class="setting-sub">Adds random jitter to look natural</span>
+          </div>
+          <input id="settingJitterSeconds" type="number" min="0" max="30" value="2" />
+        </div>
+
+        <div class="row">
+          <div class="setting-label-wrap">
+            <label for="settingCooldownEvery">Safety Cooldown Every N</label>
+            <span class="setting-sub">25–35s extra pause every N (0 = off)</span>
+          </div>
+          <input id="settingCooldownEvery" type="number" min="0" max="50" value="10" />
+        </div>
+
+        <div class="row">
+          <label for="settingMaxRemovals">Max Removals per Session</label>
+          <input id="settingMaxRemovals" type="number" min="1" max="500" value="50" />
+        </div>
+
+        <div class="row">
+          <div class="setting-label-wrap">
+            <label for="settingMaxErrors">Stop After Consecutive Errors</label>
+            <span class="setting-sub">Auto-halts on repeated UI/account failures</span>
+          </div>
+          <input id="settingMaxErrors" type="number" min="1" max="10" value="3" />
+        </div>
+      </div>
+
+      <div class="settings-footer">
+        <button id="clearHistoryBtn" class="btn-secondary" type="button">
+          Clear History (0)
+        </button>
+        <button id="resetDefaultsBtn" class="btn-secondary" type="button">
+          Reset Defaults
+        </button>
+        <button id="backToMainBtn" class="btn-primary span-2" type="button">
+          Done &amp; Return
+        </button>
       </div>
     </div>
-
-    <div id="log"></div>
-    <div id="removedList"></div>
 
     <script src="popup.js"></script>
   </body>

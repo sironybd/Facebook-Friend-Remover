@@ -1,23 +1,20 @@
 # Facebook Friend Remover
 
-A lightweight **Manifest V3** Chrome Extension that scans your loaded Facebook Friends list, filters friends with **0 mutual friends** or **less than N mutual friends**, and safely removes them one by one using configurable human-like pauses and session limits.
+A lightweight **Manifest V3** Chrome Extension that scans your loaded Facebook Friends list, filters friends with **0 mutual friends** or **less than N mutual friends**, and safely removes them one by one using configurable pauses, persistent history tracking, and session limits.
 
 ## Features
 
 - **Zero Fragile Selectors**: Identifies friend cards, menus, and confirmation dialogs using semantic ARIA roles (`role="button"`, `role="menuitem"`, `role="dialog"`), `aria-label`, and relative DOM traversal instead of Facebook's obfuscated CSS classes.
 - **Simple 2-Option Mutual Filter**: Choose between **0 mutual friends** or **Less than N mutuals...** (revealing an input to match any friend with fewer than `N` mutual friends).
 - **Dry Run Mode (Default ON)**: Safely highlights matching friend cards in red and logs their names without clicking anything.
-- **Human-Like Pacing & Rate Limiting**:
-  - Configurable **Pause Between Removals (sec)** setting (defaults to `10` seconds, with a small 0–2s natural jitter).
-  - Extra **24–36 second** safety cooldown every 10 removals.
-  - Randomized short pauses between opening the menu, clicking **Unfriend**, and clicking **Confirm**.
-  - Enforces a configurable **Max Removals per Session** cap (defaults to `50`).
-  - Automatically halts if two consecutive failures occur.
+- **Persistent Removed History & Idle Resume**: Saves every removed profile in `chrome.storage.local` so going Idle, pausing, stopping, or refreshing never retries friends you already unfriended.
+- **Configurable Settings Panel**: Customize **Pause Between Removals**, **Random Extra Delay (jitter)**, **Safety Cooldown Every N Removals**, **Max Removals per Session**, **Stop After Consecutive Errors**, **Skip Already-Removed Friends**, **Skip Failed Cards on Retry**, and **Auto-Scroll When Batch Ends**.
+- **Rate-Limit & Background-Tab Protection**: Detects Facebook action-block dialogs to halt immediately and uses wall-clock timers so background tab throttling does not freeze countdowns.
 - **Live Logging & Export**:
-  - View the live action log and a dedicated **Removed** list tab inside the popup.
+  - View the live action log and a dedicated **Removed** history tab inside the popup.
   - Export session logs and removed friend names to a `.txt` file with **Save Log**.
   - Includes an on-page status overlay with a **Stop** button so you can monitor progress or halt even if the popup closes.
-- **Minimal Permissions**: Requests only `activeTab` and `scripting`, scoped to `https://*.facebook.com/*`. Runs 100% locally in your browser with no external servers or tracking.
+- **Minimal Permissions**: Requests only `activeTab`, `scripting`, and `storage`, scoped to `https://*.facebook.com/*`. Runs 100% locally in your browser with no external servers or tracking.
 
 ## Project Structure
 
@@ -27,10 +24,10 @@ facebook-friend-remover/
 │   ├── icon16.png   # Toolbar icon (16x16)
 │   ├── icon48.png   # Extensions page & popup icon (48x48)
 │   └── icon128.png  # Extension store / detail icon (128x128)
-├── manifest.json    # Manifest V3 config (activeTab + scripting permissions)
-├── popup.html       # Extension popup layout and controls
-├── popup.js         # Popup controller, tab sync, and log exporter
-├── content.js       # DOM scanner, Dry Run highlighter, and paced automation
+├── manifest.json    # Manifest V3 config (activeTab, scripting, storage permissions)
+├── popup.html       # Extension popup layout, live runner, and Settings panel
+├── popup.js         # Popup controller, persistent settings storage, and log exporter
+├── content.js       # DOM scanner, duplicate-safe history guard, and paced automation
 └── README.md        # Documentation
 ```
 

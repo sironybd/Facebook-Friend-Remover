@@ -200,12 +200,12 @@ export default function App() {
                 reveal the custom threshold to match fewer than N mutuals.
               </li>
               <li>
-                <strong>Clean selected-only log:</strong> Logs each selected friend&apos;s
-                name, exact mutual friend count, and confirmed removals.
+                <strong>Smart resume &amp; history protection:</strong> Remembers everyone in
+                your Removed log so restarting after Idle never repeats unfriended profiles.
               </li>
               <li>
-                <strong>Paced removal:</strong> Customizable pause seconds between each
-                unfriend plus automatic safety cooldowns.
+                <strong>Full Settings panel:</strong> Customize pause timing, random delay,
+                safety cooldowns, consecutive error limits, and automatic scrolling.
               </li>
             </ul>
 

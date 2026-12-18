@@ -4,30 +4,144 @@
   }
   window.__fbFriendRemoverLoaded = true;
 
-  const MAX_LOGS = 500;
+  const MAX_LOGS = 400;
+  const MAX_HISTORY = 5000;
+  const SETTINGS_STORAGE_KEY = "ffr_settings";
+  const HISTORY_STORAGE_KEY = "ffr_removed_history";
   const MUTUAL_REGEX = /mutual friends?/i;
   const HUD_ID = "facebook-friend-remover-hud";
+
+  const DEFAULT_SETTINGS = {
+    dryRun: true,
+    mutualMode: "zero",
+    lessThan: 5,
+    pauseSeconds: 10,
+    jitterSeconds: 2,
+    cooldownEvery: 10,
+    maxRemovals: 50,
+    maxConsecutiveErrors: 3,
+    skipAlreadyRemoved: true,
+    skipFailedOnRetry: true,
+    autoScrollOnEmpty: true
+  };
 
   const state = {
     isRunning: false,
     shouldStop: false,
     isScrolling: false,
-    dryRun: true,
-    mutualMode: "zero",
-    lessThan: 5,
-    pauseSeconds: 10,
+    settings: { ...DEFAULT_SETTINGS },
     phase: "Idle",
     scanned: 0,
     matchedCount: 0,
     removed: 0,
+    sessionRemoved: 0,
     removedFriends: [],
     logs: []
   };
 
+  let removedKeys = new Set();
+  const sessionFailedKeys = new Set();
+  let storageLoaded = false;
   let sleepResolver = null;
+
+  function clampInt(value, min, max, fallback) {
+    const n = parseInt(value, 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function normalizeSettings(raw = {}) {
+    return {
+      dryRun: typeof raw.dryRun === "boolean" ? raw.dryRun : state.settings.dryRun,
+      mutualMode: raw.mutualMode === "less_than" ? "less_than" : "zero",
+      lessThan: clampInt(raw.lessThan, 1, 5000, DEFAULT_SETTINGS.lessThan),
+      pauseSeconds: clampInt(raw.pauseSeconds, 3, 120, DEFAULT_SETTINGS.pauseSeconds),
+      jitterSeconds: clampInt(raw.jitterSeconds, 0, 30, DEFAULT_SETTINGS.jitterSeconds),
+      cooldownEvery: clampInt(raw.cooldownEvery, 0, 50, DEFAULT_SETTINGS.cooldownEvery),
+      maxRemovals: clampInt(raw.maxRemovals, 1, 500, DEFAULT_SETTINGS.maxRemovals),
+      maxConsecutiveErrors: clampInt(
+        raw.maxConsecutiveErrors,
+        1,
+        10,
+        DEFAULT_SETTINGS.maxConsecutiveErrors
+      ),
+      skipAlreadyRemoved:
+        typeof raw.skipAlreadyRemoved === "boolean"
+          ? raw.skipAlreadyRemoved
+          : DEFAULT_SETTINGS.skipAlreadyRemoved,
+      skipFailedOnRetry:
+        typeof raw.skipFailedOnRetry === "boolean"
+          ? raw.skipFailedOnRetry
+          : DEFAULT_SETTINGS.skipFailedOnRetry,
+      autoScrollOnEmpty:
+        typeof raw.autoScrollOnEmpty === "boolean"
+          ? raw.autoScrollOnEmpty
+          : DEFAULT_SETTINGS.autoScrollOnEmpty
+    };
+  }
+
+  function storageGet(keys) {
+    return new Promise((resolve) => {
+      try {
+        if (typeof chrome !== "undefined" && chrome.storage?.local) {
+          chrome.storage.local.get(keys, (res) => resolve(res || {}));
+          return;
+        }
+      } catch {
+        // Fallback to empty if unavailable
+      }
+      resolve({});
+    });
+  }
+
+  function storageSet(values) {
+    return new Promise((resolve) => {
+      try {
+        if (typeof chrome !== "undefined" && chrome.storage?.local) {
+          chrome.storage.local.set(values, () => resolve());
+          return;
+        }
+      } catch {
+        // Ignore storage write errors
+      }
+      resolve();
+    });
+  }
+
+  async function ensureStorageLoaded(force = false) {
+    if (storageLoaded && !force) return;
+    const data = await storageGet([SETTINGS_STORAGE_KEY, HISTORY_STORAGE_KEY]);
+
+    if (data[SETTINGS_STORAGE_KEY]) {
+      state.settings = normalizeSettings(data[SETTINGS_STORAGE_KEY]);
+    }
+
+    if (Array.isArray(data[HISTORY_STORAGE_KEY])) {
+      state.removedFriends = data[HISTORY_STORAGE_KEY];
+      removedKeys = new Set(
+        state.removedFriends.map((item) => item && item.key).filter(Boolean)
+      );
+    }
+
+    storageLoaded = true;
+  }
+
+  async function saveRemovedHistory() {
+    if (state.removedFriends.length > MAX_HISTORY) {
+      state.removedFriends = state.removedFriends.slice(-MAX_HISTORY);
+      removedKeys = new Set(
+        state.removedFriends.map((item) => item && item.key).filter(Boolean)
+      );
+    }
+    await storageSet({ [HISTORY_STORAGE_KEY]: state.removedFriends });
+  }
 
   function timestamp() {
     return new Date().toTimeString().slice(0, 8);
+  }
+
+  function dateStamp() {
+    return new Date().toISOString().slice(0, 10);
   }
 
   function appendLogSilent(message, level = "info") {
@@ -49,6 +163,7 @@
   function getSnapshot() {
     return {
       ...state,
+      settings: { ...state.settings },
       removedFriends: [...state.removedFriends],
       logs: [...state.logs]
     };
@@ -133,14 +248,14 @@
     const textEl = document.getElementById(`${HUD_ID}-text`);
     const stopBtn = document.getElementById(`${HUD_ID}-stop`);
 
-    if (!state.isRunning && !state.isScrolling && state.removed === 0) {
+    if (!state.isRunning && !state.isScrolling && state.sessionRemoved === 0) {
       hud.style.display = "none";
       return;
     }
 
     hud.style.display = "flex";
     if (textEl) {
-      textEl.textContent = `${state.phase} · Removed: ${state.removed}`;
+      textEl.textContent = `${state.phase} · Session: ${state.sessionRemoved}`;
     }
     if (stopBtn) {
       stopBtn.textContent = state.isRunning || state.isScrolling ? "Stop" : "Close";
@@ -206,7 +321,11 @@
         return null;
       }
 
-      if (/^\/[^/]+\/(friends|mutual_friends|about|photos|videos|reels|following|followers)(\/|$)/i.test(path)) {
+      if (
+        /^\/[^/]+\/(friends|mutual_friends|about|photos|videos|reels|following|followers)(\/|$)/i.test(
+          path
+        )
+      ) {
         return null;
       }
 
@@ -252,15 +371,20 @@
     const hasMenuPopup = btn.getAttribute("aria-haspopup") === "menu";
 
     if (
-      /mutual|add friend|message|follow|see all|edit|privacy|find friends|friend requests|search/i.test(aria) ||
-      /mutual|add friend|message|follow|see all/i.test(text)
+      /mutual|add friend|message|follow|see all|edit|privacy|find friends|friend requests|search|cancel request/i.test(
+        aria
+      ) ||
+      /mutual|add friend|message|follow|see all|cancel request/i.test(text)
     ) {
       return false;
     }
 
     if (text === "friends" || aria === "friends") return true;
     if (/^(more|more options|actions|manage|friend options|options)\b/i.test(aria)) return true;
-    if (hasMenuPopup && (text === "" || text === "..." || text === "⋯" || /more|friend|action|option/i.test(aria))) {
+    if (
+      hasMenuPopup &&
+      (text === "" || text === "..." || text === "⋯" || /more|friend|action|option/i.test(aria))
+    ) {
       return true;
     }
     if (text === "" && /actions for|options for|more for/i.test(aria)) {
@@ -312,7 +436,10 @@
 
     const moreBtn = buttons.find((b) => {
       const aria = (b.getAttribute("aria-label") || "").toLowerCase();
-      return b.getAttribute("aria-haspopup") === "menu" || /more|actions|options|manage/i.test(aria);
+      return (
+        b.getAttribute("aria-haspopup") === "menu" ||
+        /more|actions|options|manage/i.test(aria)
+      );
     });
     return moreBtn || buttons[0] || fallbackBtn;
   }
@@ -364,11 +491,31 @@
     return /\bmutual\s+friend\b/i.test(cardText) ? 1 : 2;
   }
 
-  function normalizeFilter(mutualMode, lessThan) {
-    const mode = mutualMode === "less_than" ? "less_than" : "zero";
-    const parsedLess = parseInt(lessThan, 10);
-    const limit = Number.isFinite(parsedLess) && parsedLess >= 1 ? Math.min(5000, parsedLess) : 5;
-    return { mode, limit };
+  function isCardAlreadyUnfriendedInDom(card) {
+    if (!card || !card.isConnected) return true;
+    if (card.dataset.fbRemoverStatus === "removed") return true;
+
+    const btnEls = Array.from(card.querySelectorAll('[role="button"], button'));
+    for (const b of btnEls) {
+      const txt = (b.innerText || b.textContent || "").trim().toLowerCase();
+      if (txt === "add friend" || txt === "cancel request" || txt === "follow") {
+        return true;
+      }
+    }
+
+    const cardText = (card.innerText || "").toLowerCase();
+    if (cardText.includes("friend removed")) {
+      return true;
+    }
+    return false;
+  }
+
+  function getCardKey(card, name) {
+    const urls = getUniqueProfileUrls(card);
+    if (urls.size > 0) {
+      return Array.from(urls)[0];
+    }
+    return `name:${(name || "").trim().toLowerCase()}`;
   }
 
   function matchesMutualFilter(mutualCount, mode, limit) {
@@ -407,6 +554,7 @@
   function scanLoadedFriends() {
     const actionButtons = getActionButtonsInRoot(document.body);
     const seenCards = new Set();
+    const seenKeys = new Set();
     const friends = [];
 
     for (const btn of actionButtons) {
@@ -414,12 +562,21 @@
       if (!card || seenCards.has(card)) continue;
       seenCards.add(card);
 
+      if (isCardAlreadyUnfriendedInDom(card)) {
+        continue;
+      }
+
       const cardText = (card.innerText || card.textContent || "").trim();
       const mutualCount = extractMutualFriendCount(cardText);
       const preferredBtn = pickPreferredActionButton(card, btn);
       const name = extractFriendName(card, preferredBtn);
+      const key = getCardKey(card, name);
+
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
 
       friends.push({
+        key,
         card,
         actionBtn: preferredBtn,
         name,
@@ -430,7 +587,34 @@
     return friends;
   }
 
-  function waitForCondition(checkFn, timeoutMs = 4500) {
+  function rehydrateCandidate(candidate) {
+    if (candidate.card?.isConnected && candidate.actionBtn?.isConnected) {
+      return candidate;
+    }
+    const freshList = scanLoadedFriends();
+    const found = freshList.find((f) => f.key === candidate.key);
+    return found || null;
+  }
+
+  function detectRateLimitDialog() {
+    const dialogs = Array.from(
+      document.querySelectorAll('[role="dialog"], [role="alertdialog"]')
+    ).filter(isVisible);
+
+    for (const dialog of dialogs) {
+      const text = (dialog.innerText || dialog.textContent || "").toLowerCase();
+      if (
+        /you can't use this feature|temporarily blocked|going too fast|slow down|try again later|action blocked/i.test(
+          text
+        )
+      ) {
+        return text.slice(0, 140);
+      }
+    }
+    return null;
+  }
+
+  function waitForCondition(checkFn, timeoutMs = 5000) {
     return new Promise((resolve) => {
       const initial = checkFn();
       if (initial) {
@@ -475,7 +659,7 @@
 
   function interruptibleSleep(ms) {
     return new Promise((resolve) => {
-      if (state.shouldStop) {
+      if (state.shouldStop || ms <= 0) {
         resolve();
         return;
       }
@@ -492,8 +676,30 @@
     });
   }
 
+  async function countdownSleep(totalMs, labelPrefix) {
+    const endTime = Date.now() + totalMs;
+    while (!state.shouldStop) {
+      const remainingMs = endTime - Date.now();
+      if (remainingMs <= 0) break;
+      const remainingSec = Math.ceil(remainingMs / 1000);
+      state.phase = `${labelPrefix} ${remainingSec}s`;
+      updateHud();
+      await interruptibleSleep(Math.min(1000, remainingMs));
+    }
+  }
+
   function randomBetween(minMs, maxMs) {
     return Math.floor(minMs + Math.random() * (maxMs - minMs));
+  }
+
+  function hasOpenOverlay() {
+    const overlays = document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"]');
+    for (const el of overlays) {
+      if (isVisible(el) && !el.closest(`#${HUD_ID}`)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function dismissOverlays() {
@@ -531,7 +737,9 @@
 
     const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(isVisible);
     for (const dialog of dialogs) {
-      const buttons = Array.from(dialog.querySelectorAll('[role="button"], button, a[role="link"]')).filter(isVisible);
+      const buttons = Array.from(
+        dialog.querySelectorAll('[role="button"], button, a[role="link"]')
+      ).filter(isVisible);
       for (const btn of buttons) {
         const text = (btn.innerText || btn.textContent || "").trim();
         const aria = (btn.getAttribute("aria-label") || "").trim();
@@ -545,27 +753,35 @@
   }
 
   function findConfirmButton() {
-    const dialogs = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).filter(isVisible);
+    const dialogs = Array.from(
+      document.querySelectorAll('[role="dialog"], [role="alertdialog"]')
+    ).filter(isVisible);
 
     for (const dialog of dialogs) {
       const dialogText = (dialog.innerText || dialog.textContent || "").toLowerCase();
-      if (!dialogText.includes("unfriend") && !dialogText.includes("remove") && !dialogText.includes("confirm")) {
+      if (
+        !dialogText.includes("unfriend") &&
+        !dialogText.includes("remove") &&
+        !dialogText.includes("confirm")
+      ) {
         continue;
       }
 
-      const buttons = Array.from(dialog.querySelectorAll('[role="button"], button')).filter(isVisible);
+      const buttons = Array.from(dialog.querySelectorAll('[role="button"], button')).filter(
+        isVisible
+      );
 
       const confirmBtn = buttons.find((btn) => {
         const text = (btn.innerText || btn.textContent || "").trim();
         const aria = (btn.getAttribute("aria-label") || "").trim();
-        return /^confirm$/i.test(text) || /^confirm$/i.test(aria);
+        return /^(confirm|yes)$/i.test(text) || /^(confirm|yes)$/i.test(aria);
       });
       if (confirmBtn) return confirmBtn;
 
       const unfriendBtn = buttons.find((btn) => {
         const text = (btn.innerText || btn.textContent || "").trim();
         const aria = (btn.getAttribute("aria-label") || "").trim();
-        return /^unfriend$/i.test(text) || /^unfriend$/i.test(aria);
+        return /^(unfriend|remove)$/i.test(text) || /^(unfriend|remove)$/i.test(aria);
       });
       if (unfriendBtn) return unfriendBtn;
     }
@@ -575,73 +791,140 @@
 
   async function waitForRemovalVerification(card, actionBtn) {
     const verified = await waitForCondition(() => {
+      if (detectRateLimitDialog()) {
+        return "RATE_LIMIT";
+      }
+
       const openConfirm = findConfirmButton();
       if (openConfirm) return false;
 
       if (!card.isConnected || !actionBtn.isConnected) {
-        return true;
+        return "REMOVED";
       }
 
-      const cardText = (card.innerText || card.textContent || "").toLowerCase();
-      if (cardText.includes("add friend") || cardText.includes("friend removed")) {
-        return true;
+      if (isCardAlreadyUnfriendedInDom(card)) {
+        return "REMOVED";
       }
 
       return false;
-    }, 4000);
+    }, 5000);
 
-    return Boolean(verified);
+    if (verified === "RATE_LIMIT") {
+      const err = new Error("Facebook temporary action limit detected. Stopping for safety.");
+      err.isRateLimit = true;
+      throw err;
+    }
+
+    return verified === "REMOVED";
   }
 
-  async function unfriendOne(entry) {
+  async function recordRemovedFriend(candidate) {
+    candidate.card.dataset.fbRemoverStatus = "removed";
+
+    if (!removedKeys.has(candidate.key)) {
+      removedKeys.add(candidate.key);
+      state.removedFriends.push({
+        key: candidate.key,
+        name: candidate.name,
+        mutuals: candidate.mutualCount,
+        time: timestamp(),
+        date: dateStamp()
+      });
+      await saveRemovedHistory();
+    }
+  }
+
+  async function unfriendOne(rawCandidate) {
+    const entry = rehydrateCandidate(rawCandidate);
+    if (!entry) {
+      throw new Error(`Friend card for ${rawCandidate.name} is no longer on page.`);
+    }
+
     const { card, actionBtn, name } = entry;
 
-    if (!card.isConnected || !actionBtn.isConnected) {
-      throw new Error("Friend card is no longer attached to the page.");
+    if (isCardAlreadyUnfriendedInDom(card)) {
+      await recordRemovedFriend(entry);
+      return "ALREADY_REMOVED";
+    }
+
+    if (hasOpenOverlay()) {
+      dismissOverlays();
+      await interruptibleSleep(180);
     }
 
     setCardBorder(card, "#f59e0b");
     card.scrollIntoView({ behavior: "smooth", block: "center" });
-    await interruptibleSleep(randomBetween(600, 1000));
-    if (state.shouldStop) return false;
+    await interruptibleSleep(randomBetween(550, 950));
+    if (state.shouldStop) return "STOPPED";
 
     triggerHumanClick(actionBtn);
 
-    const unfriendItem = await waitForCondition(findUnfriendMenuItem, 4500);
+    const menuResult = await waitForCondition(() => {
+      if (detectRateLimitDialog()) return "RATE_LIMIT";
+      const item = findUnfriendMenuItem();
+      return item || false;
+    }, 5000);
+
     if (state.shouldStop) {
       dismissOverlays();
-      return false;
+      return "STOPPED";
     }
-    if (!unfriendItem) {
+    if (menuResult === "RATE_LIMIT") {
       dismissOverlays();
+      const err = new Error("Facebook rate limit dialog detected.");
+      err.isRateLimit = true;
+      throw err;
+    }
+    if (!menuResult) {
+      dismissOverlays();
+      if (isCardAlreadyUnfriendedInDom(card)) {
+        await recordRemovedFriend(entry);
+        return "ALREADY_REMOVED";
+      }
       throw new Error(`"Unfriend" menu option did not appear for ${name}.`);
     }
 
-    await interruptibleSleep(randomBetween(650, 1200));
+    await interruptibleSleep(randomBetween(600, 1100));
     if (state.shouldStop) {
       dismissOverlays();
-      return false;
+      return "STOPPED";
     }
 
-    triggerHumanClick(unfriendItem);
+    triggerHumanClick(menuResult);
 
-    const confirmBtn = await waitForCondition(findConfirmButton, 5000);
+    const confirmResult = await waitForCondition(() => {
+      if (detectRateLimitDialog()) return "RATE_LIMIT";
+      const btn = findConfirmButton();
+      if (btn) return btn;
+      if (!card.isConnected || isCardAlreadyUnfriendedInDom(card)) {
+        return "ALREADY_DISMISSED";
+      }
+      return false;
+    }, 5500);
+
     if (state.shouldStop) {
       dismissOverlays();
-      return false;
+      return "STOPPED";
     }
-    if (!confirmBtn) {
+    if (confirmResult === "RATE_LIMIT") {
+      dismissOverlays();
+      const err = new Error("Facebook rate limit dialog detected.");
+      err.isRateLimit = true;
+      throw err;
+    }
+    if (!confirmResult) {
       dismissOverlays();
       throw new Error(`Confirmation dialog did not appear for ${name}.`);
     }
 
-    await interruptibleSleep(randomBetween(750, 1400));
-    if (state.shouldStop) {
-      dismissOverlays();
-      return false;
+    if (confirmResult !== "ALREADY_DISMISSED") {
+      await interruptibleSleep(randomBetween(700, 1300));
+      if (state.shouldStop) {
+        dismissOverlays();
+        return "STOPPED";
+      }
+      triggerHumanClick(confirmResult);
     }
-
-    triggerHumanClick(confirmBtn);
 
     const verified = await waitForRemovalVerification(card, actionBtn);
     if (!verified) {
@@ -652,33 +935,57 @@
       }
     }
 
+    await recordRemovedFriend(entry);
+
     if (card.isConnected) {
       setCardBorder(card, "#16a34a");
     }
 
-    return true;
+    return "REMOVED";
   }
 
-  function runScan(highlightMatches, mutualMode = state.mutualMode, lessThan = state.lessThan) {
+  function runScan(highlightMatches, incomingSettings = state.settings, quietLog = false) {
     clearHighlights();
-    const { mode, limit } = normalizeFilter(mutualMode, lessThan);
-    state.mutualMode = mode;
-    state.lessThan = limit;
+    state.settings = normalizeSettings(incomingSettings);
+    const { mutualMode, lessThan, skipAlreadyRemoved, skipFailedOnRetry } = state.settings;
 
-    const friends = scanLoadedFriends();
-    const candidates = friends.filter((f) => matchesMutualFilter(f.mutualCount, mode, limit));
+    const allFriends = scanLoadedFriends();
+    let skippedHistoryCount = 0;
+    let skippedFailedCount = 0;
 
-    state.scanned = friends.length;
+    const candidates = allFriends.filter((f) => {
+      if (!matchesMutualFilter(f.mutualCount, mutualMode, lessThan)) {
+        return false;
+      }
+      if (skipAlreadyRemoved && removedKeys.has(f.key)) {
+        skippedHistoryCount += 1;
+        return false;
+      }
+      if (skipFailedOnRetry && sessionFailedKeys.has(f.key)) {
+        skippedFailedCount += 1;
+        return false;
+      }
+      return true;
+    });
+
+    state.scanned = allFriends.length;
     state.matchedCount = candidates.length;
 
-    const ruleText = formatRuleLabel(mode, limit);
-    appendLogSilent(
-      `Scan complete: ${friends.length} loaded, ${candidates.length} selected (${ruleText}).`
-    );
+    const ruleText = formatRuleLabel(mutualMode, lessThan);
+    const skippedNotes = [];
+    if (skippedHistoryCount > 0) skippedNotes.push(`${skippedHistoryCount} already removed skipped`);
+    if (skippedFailedCount > 0) skippedNotes.push(`${skippedFailedCount} failed earlier skipped`);
+    const skipSummary = skippedNotes.length > 0 ? ` (${skippedNotes.join(", ")})` : "";
 
-    if (friends.length === 0) {
+    if (!quietLog) {
       appendLogSilent(
-        "No friend cards detected. Open facebook.com/<your-name>/friends and make sure friend cards are visible.",
+        `Scan: ${allFriends.length} loaded, ${candidates.length} selected (${ruleText})${skipSummary}.`
+      );
+    }
+
+    if (allFriends.length === 0) {
+      appendLogSilent(
+        "No friend cards detected. Open facebook.com/<your-name>/friends and make sure cards are visible.",
         "warn"
       );
       updateHud();
@@ -690,16 +997,21 @@
       if (highlightMatches) {
         setCardBorder(c.card, "#ef4444");
       }
-      const countText = `${c.mutualCount} mutual${c.mutualCount === 1 ? "" : "s"}`;
-      const reason = mode === "less_than" ? `< ${limit}` : "= 0";
-      appendLogSilent(
-        `✓ Selected: ${c.name} (${countText}, ${reason})`,
-        highlightMatches ? "warn" : "info"
-      );
+      if (!quietLog) {
+        const countText = `${c.mutualCount} mutual${c.mutualCount === 1 ? "" : "s"}`;
+        const reason = mutualMode === "less_than" ? `< ${lessThan}` : "= 0";
+        appendLogSilent(
+          `✓ Selected: ${c.name} (${countText}, ${reason})`,
+          highlightMatches ? "warn" : "info"
+        );
+      }
     }
 
-    if (candidates.length === 0) {
-      appendLogSilent(`No loaded friends matched (${ruleText}). Scroll down to load more.`, "warn");
+    if (candidates.length === 0 && !quietLog) {
+      appendLogSilent(
+        `No new matching friends (${ruleText})${skipSummary}. Scroll down to load more.`,
+        "warn"
+      );
     }
 
     updateHud();
@@ -707,8 +1019,18 @@
     return candidates;
   }
 
+  async function scrollDownBatch(steps = 3) {
+    for (let i = 0; i < steps; i++) {
+      if (state.shouldStop) return false;
+      window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: "smooth" });
+      await interruptibleSleep(randomBetween(1300, 1900));
+    }
+    return !state.shouldStop;
+  }
+
   async function autoScrollFriends(steps = 4) {
     if (state.isRunning || state.isScrolling) return;
+    await ensureStorageLoaded();
     state.isScrolling = true;
     state.shouldStop = false;
     ensureHud();
@@ -717,16 +1039,11 @@
     pushLog(`Scrolling down ${steps} times to load more friends...`);
 
     try {
-      for (let i = 0; i < steps; i++) {
-        if (state.shouldStop) {
-          pushLog("Scroll stopped.", "warn");
-          break;
-        }
-        window.scrollBy({ top: Math.round(window.innerHeight * 0.9), behavior: "smooth" });
-        await interruptibleSleep(randomBetween(1400, 2100));
-      }
-      if (!state.shouldStop) {
-        runScan(state.dryRun, state.mutualMode, state.lessThan);
+      const completed = await scrollDownBatch(steps);
+      if (!completed) {
+        pushLog("Scroll stopped.", "warn");
+      } else {
+        runScan(state.settings.dryRun, state.settings);
       }
     } finally {
       state.isScrolling = false;
@@ -737,128 +1054,175 @@
     }
   }
 
-  async function runAutomation(dryRun, mutualMode, lessThan, pauseSeconds, maxRemovals) {
+  async function runAutomation(incomingSettings) {
     if (state.isRunning || state.isScrolling) return;
+    await ensureStorageLoaded();
 
-    const { mode, limit } = normalizeFilter(mutualMode, lessThan);
+    state.settings = normalizeSettings(incomingSettings);
+    const s = state.settings;
 
     ensureHud();
     state.isRunning = true;
     state.shouldStop = false;
-    state.dryRun = dryRun;
-    state.mutualMode = mode;
-    state.lessThan = limit;
-    state.pauseSeconds = Math.min(120, Math.max(3, Number(pauseSeconds) || 10));
-    state.phase = dryRun ? "Dry Run" : "Scanning";
+    state.sessionRemoved = 0;
+    state.removed = 0;
+    state.phase = s.dryRun ? "Dry Run" : "Scanning";
     updateHud();
     broadcastState();
 
     try {
-      if (dryRun) {
+      if (s.dryRun) {
         pushLog(
           "Dry Run is ON — highlighting matching friends only. Turn OFF Dry Run to remove friends.",
           "warn"
         );
-        runScan(true, mode, limit);
+        runScan(true, s);
         return;
       }
 
       clearHighlights();
-      const candidates = runScan(false, mode, limit);
 
-      if (candidates.length === 0) {
-        pushLog("No matching friends found to remove.", "warn");
-        return;
-      }
-
-      const targetList = candidates.slice(0, maxRemovals);
-      const ruleText = formatRuleLabel(mode, limit);
+      const ruleText = formatRuleLabel(s.mutualMode, s.lessThan);
       pushLog(
-        `Starting live removal (${targetList.length} selected, rule: ${ruleText}, max ${maxRemovals}, ~${state.pauseSeconds}s pause).`,
-        "info"
+        `Starting live removal (rule: ${ruleText}, max ${s.maxRemovals}, pause ${s.pauseSeconds}–${s.pauseSeconds + s.jitterSeconds}s, skip removed: ${s.skipAlreadyRemoved ? "on" : "off"}).`
       );
 
       let consecutiveFailures = 0;
-      let sessionRemoved = 0;
+      let rateLimited = false;
+      let emptyScrollRounds = 0;
+      let prevLoadedCount = -1;
 
-      for (let i = 0; i < targetList.length; i++) {
-        if (state.shouldStop) {
-          pushLog("Stopped by user.", "warn");
-          break;
-        }
+      while (!state.shouldStop && state.sessionRemoved < s.maxRemovals) {
+        const candidates = runScan(false, s, emptyScrollRounds > 0);
 
-        if (sessionRemoved >= maxRemovals) {
-          pushLog(`Max removals limit (${maxRemovals}) reached. Halting.`, "warn");
-          break;
-        }
-
-        const candidate = targetList[i];
-        const countText = `${candidate.mutualCount} mutual${candidate.mutualCount === 1 ? "" : "s"}`;
-        const ruleNote = mode === "less_than" ? `< ${limit}` : "= 0";
-
-        state.phase = `Removing ${candidate.name} (${i + 1}/${targetList.length})`;
-        updateHud();
-        pushLog(`Processing (${i + 1}/${targetList.length}): ${candidate.name} (${countText}, ${ruleNote})...`);
-
-        try {
-          const ok = await unfriendOne(candidate);
-          if (state.shouldStop) {
-            pushLog("Stopped by user.", "warn");
+        if (candidates.length === 0) {
+          if (!s.autoScrollOnEmpty) {
+            pushLog("No remaining matching friends visible on page.", "warn");
             break;
           }
-          if (ok) {
-            consecutiveFailures = 0;
-            sessionRemoved += 1;
-            state.removed += 1;
-            state.removedFriends.push({
-              name: candidate.name,
-              time: timestamp()
-            });
-            pushLog(
-              `✓ Removed: ${candidate.name} (${countText}) — ${sessionRemoved}/${maxRemovals}`,
-              "success"
-            );
-          }
-        } catch (err) {
-          consecutiveFailures += 1;
-          setCardBorder(candidate.card, "#ef4444");
-          pushLog(`Failed for ${candidate.name}: ${err.message}`, "error");
 
-          if (consecutiveFailures >= 2) {
-            pushLog("2 consecutive failures detected. Halting automatically for safety.", "error");
+          if (prevLoadedCount !== -1 && state.scanned <= prevLoadedCount) {
+            emptyScrollRounds += 1;
+          } else {
+            emptyScrollRounds = 0;
+          }
+
+          if (emptyScrollRounds >= 2) {
+            pushLog("No new friends loaded after scrolling. Reached end of list.", "warn");
             break;
           }
+
+          prevLoadedCount = state.scanned;
+          state.phase = "Scrolling for more";
+          updateHud();
+          pushLog("Auto-scrolling down to check for more matching friends...");
+          await scrollDownBatch(3);
+          continue;
         }
 
-        const hasMore =
-          i < targetList.length - 1 && sessionRemoved < maxRemovals && !state.shouldStop;
+        emptyScrollRounds = 0;
+        prevLoadedCount = state.scanned;
 
-        if (hasMore) {
-          const isBatchCooldown = sessionRemoved > 0 && sessionRemoved % 10 === 0;
-          const jitterMs = randomBetween(0, 2000);
-          const basePauseMs = state.pauseSeconds * 1000 + jitterMs;
-          const delayMs = isBatchCooldown
-            ? Math.max(basePauseMs, randomBetween(24000, 36000))
-            : basePauseMs;
-          const totalSec = Math.round(delayMs / 1000);
+        const remainingQuota = s.maxRemovals - state.sessionRemoved;
+        const batch = candidates.slice(0, remainingQuota);
 
+        for (let i = 0; i < batch.length; i++) {
+          if (state.shouldStop || state.sessionRemoved >= s.maxRemovals) {
+            break;
+          }
+
+          const candidate = batch[i];
+          const countText = `${candidate.mutualCount} mutual${candidate.mutualCount === 1 ? "" : "s"}`;
+          const ruleNote = s.mutualMode === "less_than" ? `< ${s.lessThan}` : "= 0";
+
+          state.phase = `Removing ${state.sessionRemoved + 1}/${s.maxRemovals}`;
+          updateHud();
           pushLog(
-            isBatchCooldown
-              ? `Safety cooldown: pausing ${totalSec}s after ${sessionRemoved} removals...`
-              : `Pausing ${totalSec}s before next unfriend...`
+            `Processing (${state.sessionRemoved + 1}/${s.maxRemovals}): ${candidate.name} (${countText}, ${ruleNote})...`
           );
 
-          for (let remaining = totalSec; remaining > 0; remaining--) {
-            if (state.shouldStop) break;
-            state.phase = `Waiting ${remaining}s`;
-            updateHud();
-            await interruptibleSleep(1000);
+          try {
+            const outcome = await unfriendOne(candidate);
+            if (outcome === "STOPPED" || state.shouldStop) {
+              pushLog("Stopped by user.", "warn");
+              break;
+            }
+            if (outcome === "ALREADY_REMOVED") {
+              pushLog(`Already removed earlier — skipped ${candidate.name}.`, "warn");
+              continue;
+            }
+
+            consecutiveFailures = 0;
+            state.sessionRemoved += 1;
+            state.removed = state.sessionRemoved;
+            pushLog(
+              `✓ Removed: ${candidate.name} (${countText}) — ${state.sessionRemoved}/${s.maxRemovals}`,
+              "success"
+            );
+          } catch (err) {
+            sessionFailedKeys.add(candidate.key);
+            if (candidate.card?.isConnected) {
+              setCardBorder(candidate.card, "#ef4444");
+            }
+            pushLog(`Failed for ${candidate.name}: ${err.message}`, "error");
+
+            if (err.isRateLimit) {
+              rateLimited = true;
+              break;
+            }
+
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= s.maxConsecutiveErrors) {
+              pushLog(
+                `${s.maxConsecutiveErrors} consecutive failures detected. Halting automatically for safety.`,
+                "error"
+              );
+              break;
+            }
           }
+
+          const needsMore = state.sessionRemoved < s.maxRemovals && !state.shouldStop && !rateLimited && consecutiveFailures < s.maxConsecutiveErrors;
+          const hasNextInBatch = i < batch.length - 1;
+
+          if (needsMore && (hasNextInBatch || s.autoScrollOnEmpty)) {
+            const isBatchCooldown =
+              s.cooldownEvery > 0 &&
+              state.sessionRemoved > 0 &&
+              state.sessionRemoved % s.cooldownEvery === 0;
+            const jitterMs = randomBetween(0, s.jitterSeconds * 1000);
+            const basePauseMs = s.pauseSeconds * 1000 + jitterMs;
+            const delayMs = isBatchCooldown
+              ? Math.max(basePauseMs, randomBetween(25000, 35000))
+              : basePauseMs;
+            const totalSec = Math.round(delayMs / 1000);
+
+            pushLog(
+              isBatchCooldown
+                ? `Safety cooldown: pausing ${totalSec}s after ${state.sessionRemoved} removals...`
+                : `Pausing ${totalSec}s before next unfriend...`
+            );
+
+            await countdownSleep(delayMs, "Waiting");
+          }
+        }
+
+        if (rateLimited || consecutiveFailures >= s.maxConsecutiveErrors || state.shouldStop) {
+          break;
+        }
+
+        if (state.sessionRemoved >= s.maxRemovals) {
+          pushLog(`Max removals limit (${s.maxRemovals}) reached. Halting safely.`, "warn");
+          break;
         }
       }
 
-      if (!state.shouldStop && sessionRemoved < maxRemovals && consecutiveFailures < 2) {
-        pushLog(`Finished. Total removed this session: ${sessionRemoved}.`, "success");
+      if (
+        !state.shouldStop &&
+        !rateLimited &&
+        consecutiveFailures < s.maxConsecutiveErrors &&
+        state.sessionRemoved < s.maxRemovals
+      ) {
+        pushLog(`Finished. Removed ${state.sessionRemoved} friend(s) this session.`, "success");
       }
     } finally {
       state.isRunning = false;
@@ -870,78 +1234,88 @@
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    switch (message?.type) {
-      case "GET_STATUS": {
-        if (!state.isRunning && !state.isScrolling) {
-          if (typeof message.dryRun === "boolean") state.dryRun = message.dryRun;
-          if (message.mutualMode !== undefined || message.lessThan !== undefined) {
-            const { mode, limit } = normalizeFilter(message.mutualMode, message.lessThan);
-            state.mutualMode = mode;
-            state.lessThan = limit;
+    (async () => {
+      await ensureStorageLoaded();
+
+      switch (message?.type) {
+        case "GET_STATUS": {
+          if (!state.isRunning && !state.isScrolling && message.settings) {
+            state.settings = normalizeSettings(message.settings);
           }
+          sendResponse({ state: getSnapshot() });
+          break;
         }
-        sendResponse({ state: getSnapshot() });
-        break;
-      }
 
-      case "SCAN": {
-        if (!state.isRunning && !state.isScrolling) {
-          state.dryRun = Boolean(message.dryRun);
-          runScan(state.dryRun, message.mutualMode, message.lessThan);
+        case "UPDATE_SETTINGS": {
+          if (!state.isRunning && !state.isScrolling && message.settings) {
+            state.settings = normalizeSettings(message.settings);
+          }
+          sendResponse({ state: getSnapshot() });
+          break;
         }
-        sendResponse({ state: getSnapshot() });
-        break;
-      }
 
-      case "SCROLL_MORE": {
-        if (!state.isRunning && !state.isScrolling) {
-          state.dryRun = Boolean(message.dryRun);
-          const { mode, limit } = normalizeFilter(message.mutualMode, message.lessThan);
-          state.mutualMode = mode;
-          state.lessThan = limit;
-          autoScrollFriends(4);
+        case "SCAN": {
+          if (!state.isRunning && !state.isScrolling) {
+            runScan(Boolean(message.settings?.dryRun ?? state.settings.dryRun), message.settings);
+          }
+          sendResponse({ state: getSnapshot() });
+          break;
         }
-        sendResponse({ state: getSnapshot() });
-        break;
-      }
 
-      case "START": {
-        if (!state.isRunning && !state.isScrolling) {
-          const pauseSeconds = Math.min(120, Math.max(3, Number(message.pauseSeconds) || 10));
-          const maxRemovals = Math.max(1, Number(message.maxRemovals) || 50);
-          runAutomation(
-            Boolean(message.dryRun),
-            message.mutualMode,
-            message.lessThan,
-            pauseSeconds,
-            maxRemovals
-          );
+        case "SCROLL_MORE": {
+          if (!state.isRunning && !state.isScrolling) {
+            if (message.settings) {
+              state.settings = normalizeSettings(message.settings);
+            }
+            autoScrollFriends(4);
+          }
+          sendResponse({ state: getSnapshot() });
+          break;
         }
-        sendResponse({ state: getSnapshot() });
-        break;
-      }
 
-      case "STOP": {
-        if (state.isRunning || state.isScrolling) {
-          state.shouldStop = true;
-          if (sleepResolver) sleepResolver();
-          pushLog("Stop requested...", "warn");
+        case "START": {
+          if (!state.isRunning && !state.isScrolling) {
+            runAutomation(message.settings || state.settings);
+          }
+          sendResponse({ state: getSnapshot() });
+          break;
         }
-        sendResponse({ state: getSnapshot() });
-        break;
-      }
 
-      case "CLEAR_LOGS": {
-        state.logs = [];
-        state.removedFriends = [];
-        state.removed = 0;
-        sendResponse({ state: getSnapshot() });
-        break;
-      }
+        case "STOP": {
+          if (state.isRunning || state.isScrolling) {
+            state.shouldStop = true;
+            if (sleepResolver) sleepResolver();
+            pushLog("Stop requested...", "warn");
+          }
+          sendResponse({ state: getSnapshot() });
+          break;
+        }
 
-      default:
-        sendResponse({ state: getSnapshot() });
-    }
+        case "CLEAR_LOGS": {
+          state.logs = [];
+          sessionFailedKeys.clear();
+          sendResponse({ state: getSnapshot() });
+          break;
+        }
+
+        case "CLEAR_HISTORY": {
+          state.removedFriends = [];
+          removedKeys = new Set();
+          sessionFailedKeys.clear();
+          const marked = document.querySelectorAll('[data-fb-remover-status="removed"]');
+          for (const el of marked) {
+            delete el.dataset.fbRemoverStatus;
+          }
+          await saveRemovedHistory();
+          sendResponse({ state: getSnapshot() });
+          break;
+        }
+
+        default:
+          sendResponse({ state: getSnapshot() });
+      }
+    })();
+
     return true;
   });
 })();
