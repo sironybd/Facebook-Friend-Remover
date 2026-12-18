@@ -49,6 +49,9 @@ export default function ExtensionPreview() {
   const [skipAlreadyRemoved, setSkipAlreadyRemoved] = useState(true);
   const [skipFailedOnRetry, setSkipFailedOnRetry] = useState(true);
   const [autoScrollOnEmpty, setAutoScrollOnEmpty] = useState(true);
+  const [scrollMode, setScrollMode] = useState<'until_matches' | 'fixed_steps'>('until_matches');
+  const [scrollTargetMatches, setScrollTargetMatches] = useState(50);
+  const [scrollSteps, setScrollSteps] = useState(10);
 
   const [showingSettings, setShowingSettings] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -129,7 +132,13 @@ export default function ExtensionPreview() {
         ? [...samplePool, ...EXTRA_SAMPLE_FRIENDS]
         : samplePool;
     setSamplePool(nextPool);
-    addLog('Scrolled to load additional sample friends...');
+    if (scrollMode === 'fixed_steps') {
+      addLog(`Scrolled ${scrollSteps} time(s) to load sample friends...`);
+    } else {
+      addLog(
+        `Scrolling to find up to ${scrollTargetMatches} matching friend(s) in sample list...`
+      );
+    }
     handleScan(nextPool);
   }
 
@@ -221,6 +230,9 @@ export default function ExtensionPreview() {
     setSkipAlreadyRemoved(true);
     setSkipFailedOnRetry(true);
     setAutoScrollOnEmpty(true);
+    setScrollMode('until_matches');
+    setScrollTargetMatches(50);
+    setScrollSteps(10);
     flashSaved();
   }
 
@@ -374,8 +386,11 @@ export default function ExtensionPreview() {
 
             <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 text-[11px] text-slate-500">
               <span className="truncate">
-                Skip removed: {skipAlreadyRemoved ? 'On' : 'Off'} · Auto-scroll:{' '}
-                {autoScrollOnEmpty ? 'On' : 'Off'}
+                Load:{' '}
+                {scrollMode === 'fixed_steps'
+                  ? `${scrollSteps} scrolls`
+                  : `Find ${scrollTargetMatches}`}{' '}
+                · Skip removed: {skipAlreadyRemoved ? 'On' : 'Off'}
               </span>
               <button
                 type="button"
@@ -394,7 +409,9 @@ export default function ExtensionPreview() {
               disabled={isRunning}
               className="px-2.5 py-2 text-xs font-semibold rounded-md bg-white border border-slate-200 text-slate-800 hover:bg-slate-100 disabled:opacity-45 cursor-pointer whitespace-nowrap"
             >
-              Load More (Scroll)
+              {scrollMode === 'fixed_steps'
+                ? `Load More (${scrollSteps} Scrolls)`
+                : `Load More (Find ${scrollTargetMatches})`}
             </button>
             <button
               type="button"
@@ -561,6 +578,74 @@ export default function ExtensionPreview() {
                 }}
                 className="w-4 h-4 accent-[#1877F2] cursor-pointer shrink-0"
               />
+            </div>
+
+            <div className="border-t border-slate-100 pt-2 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-800">Load More Behavior</span>
+                <select
+                  value={scrollMode}
+                  disabled={isRunning}
+                  onChange={(e) => {
+                    setScrollMode(
+                      e.target.value === 'fixed_steps' ? 'fixed_steps' : 'until_matches'
+                    );
+                    flashSaved();
+                  }}
+                  className="px-2 py-1 border border-slate-200 rounded-md bg-slate-50 text-slate-900 text-xs"
+                >
+                  <option value="until_matches">Find up to N matches</option>
+                  <option value="fixed_steps">Fixed number of scrolls</option>
+                </select>
+              </div>
+
+              {scrollMode === 'until_matches' ? (
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs text-slate-800">Target Matches Before Stop</div>
+                    <div className="text-[10.5px] text-slate-500">
+                      Stops scrolling once this many matches load
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={scrollTargetMatches}
+                    disabled={isRunning}
+                    onChange={(e) => {
+                      setScrollTargetMatches(
+                        Math.min(500, Math.max(1, parseInt(e.target.value, 10) || 1))
+                      );
+                      flashSaved();
+                    }}
+                    className="w-16 px-2 py-1 border border-slate-200 rounded-md bg-slate-50 text-slate-900 text-xs text-right tabular-nums"
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs text-slate-800">Scrolls per Click</div>
+                    <div className="text-[10.5px] text-slate-500">
+                      How many scroll steps each click runs
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={scrollSteps}
+                    disabled={isRunning}
+                    onChange={(e) => {
+                      setScrollSteps(
+                        Math.min(100, Math.max(1, parseInt(e.target.value, 10) || 1))
+                      );
+                      flashSaved();
+                    }}
+                    className="w-16 px-2 py-1 border border-slate-200 rounded-md bg-slate-50 text-slate-900 text-xs text-right tabular-nums"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="border-t border-slate-100 pt-2 space-y-2">

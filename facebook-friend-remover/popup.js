@@ -12,7 +12,10 @@ const DEFAULT_SETTINGS = {
   maxConsecutiveErrors: 3,
   skipAlreadyRemoved: true,
   skipFailedOnRetry: true,
-  autoScrollOnEmpty: true
+  autoScrollOnEmpty: true,
+  scrollMode: "until_matches",
+  scrollTargetMatches: 50,
+  scrollSteps: 10
 };
 
 const mainView = document.getElementById("mainView");
@@ -40,6 +43,11 @@ const settingsSummaryEl = document.getElementById("settingsSummary");
 const settingSkipRemoved = document.getElementById("settingSkipRemoved");
 const settingSkipFailed = document.getElementById("settingSkipFailed");
 const settingAutoScroll = document.getElementById("settingAutoScroll");
+const settingScrollMode = document.getElementById("settingScrollMode");
+const scrollTargetRow = document.getElementById("scrollTargetRow");
+const settingScrollTarget = document.getElementById("settingScrollTarget");
+const scrollStepsRow = document.getElementById("scrollStepsRow");
+const settingScrollSteps = document.getElementById("settingScrollSteps");
 const settingPauseSeconds = document.getElementById("settingPauseSeconds");
 const settingJitterSeconds = document.getElementById("settingJitterSeconds");
 const settingCooldownEvery = document.getElementById("settingCooldownEvery");
@@ -100,7 +108,15 @@ function normalizeSettings(raw = {}) {
     autoScrollOnEmpty:
       typeof raw.autoScrollOnEmpty === "boolean"
         ? raw.autoScrollOnEmpty
-        : DEFAULT_SETTINGS.autoScrollOnEmpty
+        : DEFAULT_SETTINGS.autoScrollOnEmpty,
+    scrollMode: raw.scrollMode === "fixed_steps" ? "fixed_steps" : "until_matches",
+    scrollTargetMatches: clampInt(
+      raw.scrollTargetMatches,
+      1,
+      500,
+      DEFAULT_SETTINGS.scrollTargetMatches
+    ),
+    scrollSteps: clampInt(raw.scrollSteps, 1, 100, DEFAULT_SETTINGS.scrollSteps)
   };
 }
 
@@ -142,6 +158,9 @@ function applySettingsToInputs(settings) {
   settingSkipRemoved.checked = settings.skipAlreadyRemoved;
   settingSkipFailed.checked = settings.skipFailedOnRetry;
   settingAutoScroll.checked = settings.autoScrollOnEmpty;
+  settingScrollMode.value = settings.scrollMode;
+  settingScrollTarget.value = String(settings.scrollTargetMatches);
+  settingScrollSteps.value = String(settings.scrollSteps);
   settingPauseSeconds.value = String(settings.pauseSeconds);
   settingJitterSeconds.value = String(settings.jitterSeconds);
   settingCooldownEvery.value = String(settings.cooldownEvery);
@@ -152,15 +171,25 @@ function applySettingsToInputs(settings) {
 function syncSettingsUI() {
   const s = currentSettings;
   const isLessThan = s.mutualMode === "less_than";
+  const isFixedScroll = s.scrollMode === "fixed_steps";
 
   lessThanRow.style.display = isLessThan ? "flex" : "none";
   lessThanHint.textContent = s.lessThan === 1 ? "(0 mutuals only)" : `(0–${s.lessThan - 1} mutuals)`;
 
+  scrollTargetRow.style.display = isFixedScroll ? "none" : "flex";
+  scrollStepsRow.style.display = isFixedScroll ? "flex" : "none";
+
   dryRunHint.style.display = s.dryRun ? "block" : "none";
   targetStatLabel.textContent = isLessThan ? `< ${s.lessThan} Mutuals` : "0 Mutuals";
   startBtn.textContent = s.dryRun ? "Highlight Matches" : "Start Unfriending";
+  scrollBtn.textContent = isFixedScroll
+    ? `Load More (${s.scrollSteps} Scrolls)`
+    : `Load More (Find ${s.scrollTargetMatches})`;
 
-  settingsSummaryEl.textContent = `Skip removed: ${s.skipAlreadyRemoved ? "On" : "Off"} · Auto-scroll: ${s.autoScrollOnEmpty ? "On" : "Off"}`;
+  const scrollSummary = isFixedScroll
+    ? `${s.scrollSteps} scrolls`
+    : `Find ${s.scrollTargetMatches}`;
+  settingsSummaryEl.textContent = `Load: ${scrollSummary} · Skip removed: ${s.skipAlreadyRemoved ? "On" : "Off"}`;
 }
 
 function setSettingsView(open) {
@@ -248,6 +277,9 @@ function updateUI(state) {
   settingSkipRemoved.disabled = isBusy;
   settingSkipFailed.disabled = isBusy;
   settingAutoScroll.disabled = isBusy;
+  settingScrollMode.disabled = isBusy;
+  settingScrollTarget.disabled = isBusy;
+  settingScrollSteps.disabled = isBusy;
   settingPauseSeconds.disabled = isBusy;
   settingJitterSeconds.disabled = isBusy;
   settingCooldownEvery.disabled = isBusy;
@@ -381,6 +413,31 @@ settingSkipFailed.addEventListener("change", () => {
 });
 settingAutoScroll.addEventListener("change", () => {
   persistSettings({ autoScrollOnEmpty: settingAutoScroll.checked }, true);
+});
+settingScrollMode.addEventListener("change", () => {
+  const mode = settingScrollMode.value === "fixed_steps" ? "fixed_steps" : "until_matches";
+  persistSettings({ scrollMode: mode }, true);
+});
+settingScrollTarget.addEventListener("change", () => {
+  persistSettings(
+    {
+      scrollTargetMatches: clampInt(
+        settingScrollTarget.value,
+        1,
+        500,
+        DEFAULT_SETTINGS.scrollTargetMatches
+      )
+    },
+    true
+  );
+});
+settingScrollSteps.addEventListener("change", () => {
+  persistSettings(
+    {
+      scrollSteps: clampInt(settingScrollSteps.value, 1, 100, DEFAULT_SETTINGS.scrollSteps)
+    },
+    true
+  );
 });
 settingPauseSeconds.addEventListener("change", () => {
   persistSettings(

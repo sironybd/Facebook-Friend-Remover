@@ -8,7 +8,8 @@ A lightweight **Manifest V3** Chrome Extension that scans your loaded Facebook F
 - **Simple 2-Option Mutual Filter**: Choose between **0 mutual friends** or **Less than N mutuals...** (revealing an input to match any friend with fewer than `N` mutual friends).
 - **Dry Run Mode (Default ON)**: Safely highlights matching friend cards in red and logs their names without clicking anything.
 - **Persistent Removed History & Idle Resume**: Saves every removed profile in `chrome.storage.local` so going Idle, pausing, stopping, or refreshing never retries friends you already unfriended.
-- **Configurable Settings Panel**: Customize **Pause Between Removals**, **Random Extra Delay (jitter)**, **Safety Cooldown Every N Removals**, **Max Removals per Session**, **Stop After Consecutive Errors**, **Skip Already-Removed Friends**, **Skip Failed Cards on Retry**, and **Auto-Scroll When Batch Ends**.
+- **Smart Load More (Scroll)**: By default, **Load More** scrolls automatically until it finds up to `50` matching friends (or reaches the end of your list). You can customize the target count or switch to a fixed number of scroll steps in **Settings**.
+- **Configurable Settings Panel**: Customize **Load More Behavior**, **Pause Between Removals**, **Random Extra Delay (jitter)**, **Safety Cooldown Every N Removals**, **Max Removals per Session**, **Stop After Consecutive Errors**, **Skip Already-Removed Friends**, **Skip Failed Cards on Retry**, and **Auto-Scroll When Batch Ends**.
 - **Rate-Limit & Background-Tab Protection**: Detects Facebook action-block dialogs to halt immediately and uses wall-clock timers so background tab throttling does not freeze countdowns.
 - **Live Logging & Export**:
   - View the live action log and a dedicated **Removed** history tab inside the popup.

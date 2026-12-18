@@ -525,7 +525,7 @@
 
       <div class="actions">
         <button id="scrollBtn" class="btn-secondary" type="button">
-          Load More (Scroll)
+          Load More (Find 50)
         </button>
         <button id="scanBtn" class="btn-secondary" type="button">
           Scan Loaded Friends
@@ -597,6 +597,32 @@
             <input id="settingAutoScroll" type="checkbox" checked />
             <span class="slider"></span>
           </label>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="row">
+          <label for="settingScrollMode">Load More Behavior</label>
+          <select id="settingScrollMode">
+            <option value="until_matches" selected>Find up to N matches</option>
+            <option value="fixed_steps">Fixed number of scrolls</option>
+          </select>
+        </div>
+
+        <div id="scrollTargetRow" class="row">
+          <div class="setting-label-wrap">
+            <label for="settingScrollTarget">Target Matches Before Stop</label>
+            <span class="setting-sub">Stops scrolling once this many matches load</span>
+          </div>
+          <input id="settingScrollTarget" type="number" min="1" max="500" value="50" />
+        </div>
+
+        <div id="scrollStepsRow" class="row" style="display: none;">
+          <div class="setting-label-wrap">
+            <label for="settingScrollSteps">Scrolls per Click</label>
+            <span class="setting-sub">How many scroll steps each click runs</span>
+          </div>
+          <input id="settingScrollSteps" type="number" min="1" max="100" value="10" />
         </div>
 
         <div class="divider"></div>

@@ -22,7 +22,10 @@
     maxConsecutiveErrors: 3,
     skipAlreadyRemoved: true,
     skipFailedOnRetry: true,
-    autoScrollOnEmpty: true
+    autoScrollOnEmpty: true,
+    scrollMode: "until_matches",
+    scrollTargetMatches: 50,
+    scrollSteps: 10
   };
 
   const state = {
@@ -76,7 +79,15 @@
       autoScrollOnEmpty:
         typeof raw.autoScrollOnEmpty === "boolean"
           ? raw.autoScrollOnEmpty
-          : DEFAULT_SETTINGS.autoScrollOnEmpty
+          : DEFAULT_SETTINGS.autoScrollOnEmpty,
+      scrollMode: raw.scrollMode === "fixed_steps" ? "fixed_steps" : "until_matches",
+      scrollTargetMatches: clampInt(
+        raw.scrollTargetMatches,
+        1,
+        500,
+        DEFAULT_SETTINGS.scrollTargetMatches
+      ),
+      scrollSteps: clampInt(raw.scrollSteps, 1, 100, DEFAULT_SETTINGS.scrollSteps)
     };
   }
 
@@ -1028,22 +1039,119 @@
     return !state.shouldStop;
   }
 
-  async function autoScrollFriends(steps = 4) {
+  async function autoScrollFriends(incomingSettings) {
     if (state.isRunning || state.isScrolling) return;
     await ensureStorageLoaded();
+    if (incomingSettings) {
+      state.settings = normalizeSettings(incomingSettings);
+    }
+    const s = state.settings;
+
     state.isScrolling = true;
     state.shouldStop = false;
     ensureHud();
-    state.phase = "Scrolling to load friends";
-    updateHud();
-    pushLog(`Scrolling down ${steps} times to load more friends...`);
 
     try {
-      const completed = await scrollDownBatch(steps);
-      if (!completed) {
-        pushLog("Scroll stopped.", "warn");
-      } else {
-        runScan(state.settings.dryRun, state.settings);
+      if (s.scrollMode === "fixed_steps") {
+        state.phase = `Scrolling 0/${s.scrollSteps}`;
+        updateHud();
+        pushLog(`Scrolling down ${s.scrollSteps} time(s) to load more friends...`);
+
+        for (let step = 1; step <= s.scrollSteps; step++) {
+          if (state.shouldStop) break;
+          window.scrollBy({ top: Math.round(window.innerHeight * 0.95), behavior: "smooth" });
+          await interruptibleSleep(randomBetween(1200, 1750));
+          if (state.shouldStop) break;
+          state.phase = `Scrolling ${step}/${s.scrollSteps}`;
+          runScan(s.dryRun, s, true);
+        }
+
+        if (state.shouldStop) {
+          pushLog("Scroll stopped by user.", "warn");
+        }
+        runScan(s.dryRun, s, false);
+        return;
+      }
+
+      const target = s.scrollTargetMatches;
+      const MAX_SAFE_SCROLLS = 80;
+      let candidates = runScan(s.dryRun, s, true);
+
+      if (candidates.length >= target) {
+        pushLog(
+          `Already found ${candidates.length} matching friend(s) (target: ${target}).`,
+          "success"
+        );
+        runScan(s.dryRun, s, false);
+        return;
+      }
+
+      state.phase = `Scrolling (${candidates.length}/${target})`;
+      updateHud();
+      pushLog(`Scrolling to find up to ${target} matching friend(s)...`);
+
+      let lastLoadedCount = state.scanned;
+      let stallCount = 0;
+
+      for (let step = 1; step <= MAX_SAFE_SCROLLS; step++) {
+        if (state.shouldStop) break;
+
+        window.scrollBy({ top: Math.round(window.innerHeight * 0.95), behavior: "smooth" });
+        await interruptibleSleep(randomBetween(1150, 1700));
+        if (state.shouldStop) break;
+
+        candidates = runScan(s.dryRun, s, true);
+        state.phase = `Scrolling (${candidates.length}/${target})`;
+        updateHud();
+        broadcastState();
+
+        if (candidates.length >= target) {
+          runScan(s.dryRun, s, false);
+          pushLog(
+            `Scroll complete: found ${candidates.length} matching friend(s) (target: ${target}).`,
+            "success"
+          );
+          return;
+        }
+
+        if (state.scanned <= lastLoadedCount) {
+          stallCount += 1;
+          if (stallCount === 2) {
+            await interruptibleSleep(1500);
+            if (state.shouldStop) break;
+            candidates = runScan(s.dryRun, s, true);
+          }
+          if (state.scanned > lastLoadedCount) {
+            stallCount = 0;
+            lastLoadedCount = state.scanned;
+            continue;
+          }
+          if (stallCount >= 4) {
+            runScan(s.dryRun, s, false);
+            pushLog(
+              `Reached end of friends list (${candidates.length} match(es) found).`,
+              "warn"
+            );
+            return;
+          }
+        } else {
+          stallCount = 0;
+          lastLoadedCount = state.scanned;
+        }
+
+        if (step === MAX_SAFE_SCROLLS) {
+          runScan(s.dryRun, s, false);
+          pushLog(
+            `Paused after ${MAX_SAFE_SCROLLS} scrolls (${candidates.length}/${target} matches). Click Load More again to keep searching.`,
+            "warn"
+          );
+          return;
+        }
+      }
+
+      if (state.shouldStop) {
+        pushLog("Scroll stopped by user.", "warn");
+        runScan(s.dryRun, s, false);
       }
     } finally {
       state.isScrolling = false;
@@ -1264,10 +1372,7 @@
 
         case "SCROLL_MORE": {
           if (!state.isRunning && !state.isScrolling) {
-            if (message.settings) {
-              state.settings = normalizeSettings(message.settings);
-            }
-            autoScrollFriends(4);
+            autoScrollFriends(message.settings || state.settings);
           }
           sendResponse({ state: getSnapshot() });
           break;
