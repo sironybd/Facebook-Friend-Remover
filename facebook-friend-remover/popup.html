@@ -317,41 +317,52 @@
         background: var(--danger-hover);
       }
 
-      .log-toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 6px;
-        gap: 6px;
-      }
-
-      .tabs {
-        display: flex;
+      .tabs-bar {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 4px;
-        min-width: 0;
+        margin-bottom: 6px;
       }
 
       .tab-btn {
         background: transparent;
         color: var(--muted);
-        padding: 3px 7px;
-        font-size: 11px;
+        padding: 4px 4px;
+        font-size: 10.5px;
         font-weight: 600;
-        border-radius: 5px;
+        border-radius: 6px;
+        border: 1px solid transparent;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-align: center;
       }
 
       .tab-btn.active {
         background: var(--surface);
         color: var(--text);
-        border: 1px solid var(--border);
+        border-color: var(--border);
       }
 
-      .log-links {
+      .sub-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 6px;
+        min-height: 24px;
+      }
+
+      .sub-actions {
         display: flex;
         align-items: center;
         gap: 8px;
-        flex-shrink: 0;
+      }
+
+      .sub-meta {
+        font-size: 11px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
       }
 
       .link-btn {
@@ -365,9 +376,119 @@
         white-space: nowrap;
       }
 
+      .link-btn.danger {
+        color: var(--danger);
+      }
+
+      .exclude-form {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+      }
+
+      .exclude-input {
+        flex: 1;
+        min-width: 0;
+        padding: 4px 8px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 11.5px;
+      }
+
+      .mini-btn {
+        padding: 4px 9px;
+        font-size: 11px;
+        border-radius: 6px;
+      }
+
+      .list-panel {
+        height: 152px;
+        overflow-y: auto;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+
+      .friend-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .friend-item:last-child {
+        border-bottom: none;
+      }
+
+      .friend-check {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        flex: 1;
+        cursor: pointer;
+      }
+
+      .friend-check input[type="checkbox"] {
+        margin: 0;
+        accent-color: var(--primary);
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .friend-info {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .friend-name {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .friend-sub {
+        font-size: 10.5px;
+        color: var(--muted);
+      }
+
+      .item-action-btn {
+        background: var(--bg);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 3px 7px;
+        font-size: 10.5px;
+        font-weight: 600;
+        flex-shrink: 0;
+        cursor: pointer;
+      }
+
+      .item-action-btn:hover:not(:disabled) {
+        border-color: var(--primary);
+        color: var(--primary);
+      }
+
+      .list-empty {
+        padding: 16px 12px;
+        text-align: center;
+        font-size: 11.5px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+
       #log,
       #removedList {
-        height: 168px;
+        height: 152px;
         overflow-y: auto;
         background: var(--log-bg);
         color: var(--log-text);
@@ -378,10 +499,6 @@
         line-height: 1.45;
         white-space: pre-wrap;
         word-break: break-word;
-      }
-
-      #removedList {
-        display: none;
       }
 
       .log-entry {
@@ -538,19 +655,61 @@
         </button>
       </div>
 
-      <div class="log-toolbar">
-        <div class="tabs">
-          <button id="tabLogBtn" class="tab-btn active" type="button">Live Log</button>
-          <button id="tabRemovedBtn" class="tab-btn" type="button">Removed (0)</button>
-        </div>
-        <div class="log-links">
-          <button id="exportLogBtn" class="link-btn" type="button">Save Log</button>
-          <button id="clearLogBtn" class="link-btn" type="button">Clear Log</button>
-        </div>
+      <div class="tabs-bar">
+        <button id="tabMatchesBtn" class="tab-btn" type="button">Matches (0)</button>
+        <button id="tabExcludedBtn" class="tab-btn" type="button">Excluded (0)</button>
+        <button id="tabLogBtn" class="tab-btn active" type="button">Live Log</button>
+        <button id="tabRemovedBtn" class="tab-btn" type="button">Removed (0)</button>
       </div>
 
-      <div id="log"></div>
-      <div id="removedList"></div>
+      <div id="panelMatches" style="display: none;">
+        <div class="sub-toolbar">
+          <div class="sub-actions">
+            <button id="selectAllBtn" class="link-btn" type="button">Select All</button>
+            <button id="unselectAllBtn" class="link-btn" type="button">Unselect All</button>
+          </div>
+          <span id="selectedMatchCounter" class="sub-meta">0 selected</span>
+        </div>
+        <div id="matchesList" class="list-panel"></div>
+      </div>
+
+      <div id="panelExcluded" style="display: none;">
+        <div class="sub-toolbar">
+          <form id="addExcludeForm" class="exclude-form">
+            <input
+              id="excludeNameInput"
+              class="exclude-input"
+              type="text"
+              placeholder="Add friend name to always exclude..."
+            />
+            <button id="addExcludeBtn" class="btn-primary mini-btn" type="submit">Add</button>
+            <button id="clearExcludedBtn" class="link-btn danger" type="button">Clear</button>
+          </form>
+        </div>
+        <div id="excludedList" class="list-panel"></div>
+      </div>
+
+      <div id="panelLog">
+        <div class="sub-toolbar">
+          <span class="sub-meta">Session Console</span>
+          <div class="sub-actions">
+            <button id="exportLogBtn" class="link-btn" type="button">Save Log</button>
+            <button id="clearLogBtn" class="link-btn" type="button">Clear Log</button>
+          </div>
+        </div>
+        <div id="log"></div>
+      </div>
+
+      <div id="panelRemoved" style="display: none;">
+        <div class="sub-toolbar">
+          <span class="sub-meta">Saved in memory (auto-skipped)</span>
+          <div class="sub-actions">
+            <button id="exportRemovedBtn" class="link-btn" type="button">Save Log</button>
+            <button id="clearRemovedTabBtn" class="link-btn danger" type="button">Clear History</button>
+          </div>
+        </div>
+        <div id="removedList"></div>
+      </div>
     </div>
 
     <div id="settingsView">

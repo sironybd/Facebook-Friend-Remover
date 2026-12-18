@@ -8,6 +8,7 @@
   const MAX_HISTORY = 5000;
   const SETTINGS_STORAGE_KEY = "ffr_settings";
   const HISTORY_STORAGE_KEY = "ffr_removed_history";
+  const EXCLUDED_STORAGE_KEY = "ffr_excluded_friends";
   const MUTUAL_REGEX = /mutual friends?/i;
   const HUD_ID = "facebook-friend-remover-hud";
 
@@ -38,11 +39,16 @@
     matchedCount: 0,
     removed: 0,
     sessionRemoved: 0,
+    matchedFriends: [],
+    excludedFriends: [],
     removedFriends: [],
     logs: []
   };
 
   let removedKeys = new Set();
+  let excludedKeySet = new Set();
+  let excludedNameSet = new Set();
+  const runUnselectedKeys = new Set();
   const sessionFailedKeys = new Set();
   let storageLoaded = false;
   let sleepResolver = null;
@@ -119,9 +125,34 @@
     });
   }
 
+  function rebuildExcludedSets() {
+    excludedKeySet = new Set();
+    excludedNameSet = new Set();
+    for (const item of state.excludedFriends) {
+      if (item && item.key) {
+        excludedKeySet.add(item.key);
+      }
+      if (item && item.name) {
+        const norm = item.name.trim().toLowerCase();
+        if (norm) excludedNameSet.add(norm);
+      }
+    }
+  }
+
+  function isExcludedFriend(friend) {
+    if (!friend) return false;
+    if (friend.key && excludedKeySet.has(friend.key)) return true;
+    const norm = (friend.name || "").trim().toLowerCase();
+    return Boolean(norm && excludedNameSet.has(norm));
+  }
+
   async function ensureStorageLoaded(force = false) {
     if (storageLoaded && !force) return;
-    const data = await storageGet([SETTINGS_STORAGE_KEY, HISTORY_STORAGE_KEY]);
+    const data = await storageGet([
+      SETTINGS_STORAGE_KEY,
+      HISTORY_STORAGE_KEY,
+      EXCLUDED_STORAGE_KEY
+    ]);
 
     if (data[SETTINGS_STORAGE_KEY]) {
       state.settings = normalizeSettings(data[SETTINGS_STORAGE_KEY]);
@@ -132,6 +163,11 @@
       removedKeys = new Set(
         state.removedFriends.map((item) => item && item.key).filter(Boolean)
       );
+    }
+
+    if (Array.isArray(data[EXCLUDED_STORAGE_KEY])) {
+      state.excludedFriends = data[EXCLUDED_STORAGE_KEY];
+      rebuildExcludedSets();
     }
 
     storageLoaded = true;
@@ -145,6 +181,11 @@
       );
     }
     await storageSet({ [HISTORY_STORAGE_KEY]: state.removedFriends });
+  }
+
+  async function saveExcludedFriends() {
+    rebuildExcludedSets();
+    await storageSet({ [EXCLUDED_STORAGE_KEY]: state.excludedFriends });
   }
 
   function timestamp() {
@@ -175,6 +216,8 @@
     return {
       ...state,
       settings: { ...state.settings },
+      matchedFriends: [...state.matchedFriends],
+      excludedFriends: [...state.excludedFriends],
       removedFriends: [...state.removedFriends],
       logs: [...state.logs]
     };
@@ -961,11 +1004,16 @@
     const { mutualMode, lessThan, skipAlreadyRemoved, skipFailedOnRetry } = state.settings;
 
     const allFriends = scanLoadedFriends();
+    let skippedExcludedCount = 0;
     let skippedHistoryCount = 0;
     let skippedFailedCount = 0;
 
     const candidates = allFriends.filter((f) => {
       if (!matchesMutualFilter(f.mutualCount, mutualMode, lessThan)) {
+        return false;
+      }
+      if (isExcludedFriend(f)) {
+        skippedExcludedCount += 1;
         return false;
       }
       if (skipAlreadyRemoved && removedKeys.has(f.key)) {
@@ -976,14 +1024,23 @@
         skippedFailedCount += 1;
         return false;
       }
+      if (runUnselectedKeys.has(f.key)) {
+        return false;
+      }
       return true;
     });
 
     state.scanned = allFriends.length;
+    state.matchedFriends = candidates.map(({ key, name, mutualCount }) => ({
+      key,
+      name,
+      mutualCount
+    }));
     state.matchedCount = candidates.length;
 
     const ruleText = formatRuleLabel(mutualMode, lessThan);
     const skippedNotes = [];
+    if (skippedExcludedCount > 0) skippedNotes.push(`${skippedExcludedCount} excluded skipped`);
     if (skippedHistoryCount > 0) skippedNotes.push(`${skippedHistoryCount} already removed skipped`);
     if (skippedFailedCount > 0) skippedNotes.push(`${skippedFailedCount} failed earlier skipped`);
     const skipSummary = skippedNotes.length > 0 ? ` (${skippedNotes.join(", ")})` : "";
@@ -1162,12 +1219,19 @@
     }
   }
 
-  async function runAutomation(incomingSettings) {
+  async function runAutomation(incomingSettings, selectedKeys = null, unselectedKeys = null) {
     if (state.isRunning || state.isScrolling) return;
-    await ensureStorageLoaded();
+    await ensureStorageLoaded(true);
 
     state.settings = normalizeSettings(incomingSettings);
     const s = state.settings;
+
+    runUnselectedKeys.clear();
+    if (!s.dryRun && Array.isArray(unselectedKeys)) {
+      for (const k of unselectedKeys) {
+        if (k) runUnselectedKeys.add(k);
+      }
+    }
 
     ensureHud();
     state.isRunning = true;
@@ -1181,10 +1245,19 @@
     try {
       if (s.dryRun) {
         pushLog(
-          "Dry Run is ON — highlighting matching friends only. Turn OFF Dry Run to remove friends.",
+          "Dry Run is ON — highlighting selected friends only. Turn OFF Dry Run to remove friends.",
           "warn"
         );
-        runScan(true, s);
+        const found = runScan(false, s);
+        const hasExplicitChoice =
+          (Array.isArray(selectedKeys) && selectedKeys.length > 0) ||
+          (Array.isArray(unselectedKeys) && unselectedKeys.length > 0);
+        const selectedSet = hasExplicitChoice ? new Set(selectedKeys || []) : null;
+        for (const c of found) {
+          if (!selectedSet || selectedSet.has(c.key)) {
+            setCardBorder(c.card, "#ef4444");
+          }
+        }
         return;
       }
 
@@ -1263,6 +1336,8 @@
             consecutiveFailures = 0;
             state.sessionRemoved += 1;
             state.removed = state.sessionRemoved;
+            state.matchedFriends = state.matchedFriends.filter((f) => f.key !== candidate.key);
+            state.matchedCount = state.matchedFriends.length;
             pushLog(
               `✓ Removed: ${candidate.name} (${countText}) — ${state.sessionRemoved}/${s.maxRemovals}`,
               "success"
@@ -1364,6 +1439,8 @@
 
         case "SCAN": {
           if (!state.isRunning && !state.isScrolling) {
+            runUnselectedKeys.clear();
+            await ensureStorageLoaded(true);
             runScan(Boolean(message.settings?.dryRun ?? state.settings.dryRun), message.settings);
           }
           sendResponse({ state: getSnapshot() });
@@ -1372,6 +1449,8 @@
 
         case "SCROLL_MORE": {
           if (!state.isRunning && !state.isScrolling) {
+            runUnselectedKeys.clear();
+            await ensureStorageLoaded(true);
             autoScrollFriends(message.settings || state.settings);
           }
           sendResponse({ state: getSnapshot() });
@@ -1380,7 +1459,61 @@
 
         case "START": {
           if (!state.isRunning && !state.isScrolling) {
-            runAutomation(message.settings || state.settings);
+            runAutomation(
+              message.settings || state.settings,
+              message.selectedKeys || null,
+              message.unselectedKeys || null
+            );
+          }
+          sendResponse({ state: getSnapshot() });
+          break;
+        }
+
+        case "EXCLUDE_FRIEND": {
+          const friend = message.friend;
+          if (friend && (friend.key || friend.name)) {
+            const normName = (friend.name || "").trim().toLowerCase();
+            const exists = state.excludedFriends.some(
+              (ex) =>
+                (ex.key && friend.key && ex.key === friend.key) ||
+                (normName && ex.name.trim().toLowerCase() === normName)
+            );
+            if (!exists) {
+              state.excludedFriends.push({
+                key: friend.key || null,
+                name: friend.name || "Unknown Friend",
+                mutuals: friend.mutualCount,
+                addedAt: dateStamp()
+              });
+              await saveExcludedFriends();
+            } else {
+              rebuildExcludedSets();
+            }
+
+            state.matchedFriends = state.matchedFriends.filter((f) => !isExcludedFriend(f));
+            state.matchedCount = state.matchedFriends.length;
+
+            if (friend.key) {
+              const all = scanLoadedFriends();
+              const target = all.find((x) => x.key === friend.key);
+              if (target?.card?.dataset?.fbRemoverHighlighted === "true") {
+                target.card.style.border = target.card.dataset.fbRemoverPrevBorder || "";
+                target.card.style.borderRadius = target.card.dataset.fbRemoverPrevRadius || "";
+                delete target.card.dataset.fbRemoverHighlighted;
+              }
+            }
+            pushLog(`Protected (Excluded): ${friend.name || friend.key}`, "warn");
+          }
+          sendResponse({ state: getSnapshot() });
+          break;
+        }
+
+        case "SYNC_EXCLUDED": {
+          if (Array.isArray(message.excludedFriends)) {
+            state.excludedFriends = message.excludedFriends;
+            await saveExcludedFriends();
+            state.matchedFriends = state.matchedFriends.filter((f) => !isExcludedFriend(f));
+            state.matchedCount = state.matchedFriends.length;
           }
           sendResponse({ state: getSnapshot() });
           break;
@@ -1398,6 +1531,7 @@
 
         case "CLEAR_LOGS": {
           state.logs = [];
+          runUnselectedKeys.clear();
           sessionFailedKeys.clear();
           sendResponse({ state: getSnapshot() });
           break;

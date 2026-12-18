@@ -1,5 +1,6 @@
 const SETTINGS_STORAGE_KEY = "ffr_settings";
 const HISTORY_STORAGE_KEY = "ffr_removed_history";
+const EXCLUDED_STORAGE_KEY = "ffr_excluded_friends";
 
 const DEFAULT_SETTINGS = {
   dryRun: true,
@@ -61,19 +62,45 @@ const scannedCountEl = document.getElementById("scannedCount");
 const matchedCountEl = document.getElementById("matchedCount");
 const targetStatLabel = document.getElementById("targetStatLabel");
 const removedCountEl = document.getElementById("removedCount");
-const logEl = document.getElementById("log");
-const removedListEl = document.getElementById("removedList");
+
+const tabMatchesBtn = document.getElementById("tabMatchesBtn");
+const tabExcludedBtn = document.getElementById("tabExcludedBtn");
 const tabLogBtn = document.getElementById("tabLogBtn");
 const tabRemovedBtn = document.getElementById("tabRemovedBtn");
+
+const panelMatches = document.getElementById("panelMatches");
+const panelExcluded = document.getElementById("panelExcluded");
+const panelLog = document.getElementById("panelLog");
+const panelRemoved = document.getElementById("panelRemoved");
+
+const selectAllBtn = document.getElementById("selectAllBtn");
+const unselectAllBtn = document.getElementById("unselectAllBtn");
+const selectedMatchCounter = document.getElementById("selectedMatchCounter");
+const matchesListEl = document.getElementById("matchesList");
+
+const addExcludeForm = document.getElementById("addExcludeForm");
+const excludeNameInput = document.getElementById("excludeNameInput");
+const clearExcludedBtn = document.getElementById("clearExcludedBtn");
+const excludedListEl = document.getElementById("excludedList");
+
+const logEl = document.getElementById("log");
+const removedListEl = document.getElementById("removedList");
 const exportLogBtn = document.getElementById("exportLogBtn");
 const clearLogBtn = document.getElementById("clearLogBtn");
+const exportRemovedBtn = document.getElementById("exportRemovedBtn");
+const clearRemovedTabBtn = document.getElementById("clearRemovedTabBtn");
 
 let activeTabId = null;
 let latestState = null;
 let activeTab = "log";
 let showingSettings = false;
+let isCurrentlyBusy = false;
 let currentSettings = { ...DEFAULT_SETTINGS };
 let savedHistory = [];
+let excludedFriends = [];
+let latestMatchedFriends = [];
+let knownMatchKeys = new Set();
+let selectedMatchKeys = new Set();
 let savedFeedbackTimer = null;
 
 function clampInt(value, min, max, fallback) {
@@ -168,6 +195,18 @@ function applySettingsToInputs(settings) {
   settingMaxErrors.value = String(settings.maxConsecutiveErrors);
 }
 
+function syncStartButtonLabel() {
+  if (currentSettings.dryRun) {
+    startBtn.textContent = "Highlight Matches";
+    return;
+  }
+  if (latestMatchedFriends.length > 0) {
+    startBtn.textContent = `Unfriend (${selectedMatchKeys.size})`;
+  } else {
+    startBtn.textContent = "Start Unfriending";
+  }
+}
+
 function syncSettingsUI() {
   const s = currentSettings;
   const isLessThan = s.mutualMode === "less_than";
@@ -181,7 +220,8 @@ function syncSettingsUI() {
 
   dryRunHint.style.display = s.dryRun ? "block" : "none";
   targetStatLabel.textContent = isLessThan ? `< ${s.lessThan} Mutuals` : "0 Mutuals";
-  startBtn.textContent = s.dryRun ? "Highlight Matches" : "Start Unfriending";
+  syncStartButtonLabel();
+
   scrollBtn.textContent = isFixedScroll
     ? `Load More (${s.scrollSteps} Scrolls)`
     : `Load More (Find ${s.scrollTargetMatches})`;
@@ -189,7 +229,7 @@ function syncSettingsUI() {
   const scrollSummary = isFixedScroll
     ? `${s.scrollSteps} scrolls`
     : `Find ${s.scrollTargetMatches}`;
-  settingsSummaryEl.textContent = `Load: ${scrollSummary} · Skip removed: ${s.skipAlreadyRemoved ? "On" : "Off"}`;
+  settingsSummaryEl.textContent = `Load: ${scrollSummary} · Excluded: ${excludedFriends.length}`;
 }
 
 function setSettingsView(open) {
@@ -212,6 +252,156 @@ function renderLogs(logs = []) {
   logEl.textContent = "";
   for (const item of logs) {
     appendLog(item.text, item.level);
+  }
+}
+
+function syncMatchesSelection(matchedFriends = []) {
+  const list = Array.isArray(matchedFriends) ? matchedFriends : [];
+  latestMatchedFriends = list;
+  const activeKeySet = new Set(list.map((f) => f.key));
+
+  for (const existingKey of Array.from(selectedMatchKeys)) {
+    if (!activeKeySet.has(existingKey)) {
+      selectedMatchKeys.delete(existingKey);
+    }
+  }
+
+  for (const friend of list) {
+    if (!knownMatchKeys.has(friend.key)) {
+      selectedMatchKeys.add(friend.key);
+    }
+  }
+
+  knownMatchKeys = activeKeySet;
+}
+
+function renderMatchesList() {
+  tabMatchesBtn.textContent = `Matches (${latestMatchedFriends.length})`;
+  selectedMatchCounter.textContent = `${selectedMatchKeys.size} of ${latestMatchedFriends.length} selected`;
+  selectAllBtn.disabled = isCurrentlyBusy || latestMatchedFriends.length === 0;
+  unselectAllBtn.disabled = isCurrentlyBusy || selectedMatchKeys.size === 0;
+  syncStartButtonLabel();
+
+  matchesListEl.textContent = "";
+
+  if (latestMatchedFriends.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "list-empty";
+    empty.textContent =
+      "No scanned matches yet. Click Load More or Scan Loaded Friends to choose friends.";
+    matchesListEl.appendChild(empty);
+    return;
+  }
+
+  for (const friend of latestMatchedFriends) {
+    const row = document.createElement("div");
+    row.className = "friend-item";
+
+    const label = document.createElement("label");
+    label.className = "friend-check";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = selectedMatchKeys.has(friend.key);
+    checkbox.disabled = isCurrentlyBusy;
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) {
+        selectedMatchKeys.add(friend.key);
+      } else {
+        selectedMatchKeys.delete(friend.key);
+      }
+      selectedMatchCounter.textContent = `${selectedMatchKeys.size} of ${latestMatchedFriends.length} selected`;
+      unselectAllBtn.disabled = isCurrentlyBusy || selectedMatchKeys.size === 0;
+      syncStartButtonLabel();
+    });
+
+    const info = document.createElement("div");
+    info.className = "friend-info";
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "friend-name";
+    nameSpan.textContent = friend.name;
+    nameSpan.title = friend.name;
+
+    const subSpan = document.createElement("span");
+    subSpan.className = "friend-sub";
+    const count = typeof friend.mutualCount === "number" ? friend.mutualCount : 0;
+    subSpan.textContent = `${count} mutual friend${count === 1 ? "" : "s"}`;
+
+    info.appendChild(nameSpan);
+    info.appendChild(subSpan);
+    label.appendChild(checkbox);
+    label.appendChild(info);
+
+    const excludeBtn = document.createElement("button");
+    excludeBtn.type = "button";
+    excludeBtn.className = "item-action-btn";
+    excludeBtn.textContent = "Exclude";
+    excludeBtn.title = "Save to Exclude list so this friend is always skipped";
+    excludeBtn.disabled = isCurrentlyBusy;
+    excludeBtn.addEventListener("click", () => {
+      excludeScannedFriend(friend);
+    });
+
+    row.appendChild(label);
+    row.appendChild(excludeBtn);
+    matchesListEl.appendChild(row);
+  }
+}
+
+function renderExcludedList(list = excludedFriends) {
+  excludedFriends = Array.isArray(list) ? list : [];
+  tabExcludedBtn.textContent = `Excluded (${excludedFriends.length})`;
+  clearExcludedBtn.disabled = isCurrentlyBusy || excludedFriends.length === 0;
+  syncSettingsUI();
+
+  excludedListEl.textContent = "";
+
+  if (excludedFriends.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "list-empty";
+    empty.textContent =
+      "No excluded friends saved. Click Exclude on any match or type a friend's name above to protect them forever.";
+    excludedListEl.appendChild(empty);
+    return;
+  }
+
+  for (let i = 0; i < excludedFriends.length; i++) {
+    const item = excludedFriends[i];
+    const row = document.createElement("div");
+    row.className = "friend-item";
+
+    const info = document.createElement("div");
+    info.className = "friend-info";
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "friend-name";
+    nameSpan.textContent = item.name;
+    nameSpan.title = item.name;
+
+    const subSpan = document.createElement("span");
+    subSpan.className = "friend-sub";
+    const parts = [];
+    if (item.key) parts.push("Profile & name saved");
+    else parts.push("Name saved");
+    if (item.addedAt) parts.push(item.addedAt);
+    subSpan.textContent = parts.join(" · ");
+
+    info.appendChild(nameSpan);
+    info.appendChild(subSpan);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "item-action-btn";
+    removeBtn.textContent = "Remove";
+    removeBtn.disabled = isCurrentlyBusy;
+    removeBtn.addEventListener("click", () => {
+      removeExcludedFriend(i);
+    });
+
+    row.appendChild(info);
+    row.appendChild(removeBtn);
+    excludedListEl.appendChild(row);
   }
 }
 
@@ -248,11 +438,15 @@ function renderRemovedFriends(removedFriends = []) {
 
 function switchTab(tab) {
   activeTab = tab;
-  const showLog = tab === "log";
-  logEl.style.display = showLog ? "block" : "none";
-  removedListEl.style.display = showLog ? "none" : "block";
-  tabLogBtn.classList.toggle("active", showLog);
-  tabRemovedBtn.classList.toggle("active", !showLog);
+  panelMatches.style.display = tab === "matches" ? "block" : "none";
+  panelExcluded.style.display = tab === "excluded" ? "block" : "none";
+  panelLog.style.display = tab === "log" ? "block" : "none";
+  panelRemoved.style.display = tab === "removed" ? "block" : "none";
+
+  tabMatchesBtn.classList.toggle("active", tab === "matches");
+  tabExcludedBtn.classList.toggle("active", tab === "excluded");
+  tabLogBtn.classList.toggle("active", tab === "log");
+  tabRemovedBtn.classList.toggle("active", tab === "removed");
 }
 
 function updateUI(state) {
@@ -260,6 +454,8 @@ function updateUI(state) {
   latestState = state;
 
   const isBusy = Boolean(state.isRunning || state.isScrolling);
+  isCurrentlyBusy = isBusy;
+
   scannedCountEl.textContent = String(state.scanned ?? 0);
   matchedCountEl.textContent = String(state.matchedCount ?? 0);
   removedCountEl.textContent = String(state.sessionRemoved ?? state.removed ?? 0);
@@ -287,6 +483,8 @@ function updateUI(state) {
   settingMaxErrors.disabled = isBusy;
   clearHistoryBtn.disabled = isBusy;
   resetDefaultsBtn.disabled = isBusy;
+  clearRemovedTabBtn.disabled = isBusy;
+  excludeNameInput.disabled = isBusy;
 
   stopBtn.disabled = !isBusy;
 
@@ -295,7 +493,16 @@ function updateUI(state) {
     applySettingsToInputs(currentSettings);
   }
 
+  if (Array.isArray(state.matchedFriends)) {
+    syncMatchesSelection(state.matchedFriends);
+  }
+  if (Array.isArray(state.excludedFriends)) {
+    excludedFriends = state.excludedFriends;
+  }
+
   syncSettingsUI();
+  renderMatchesList();
+  renderExcludedList(excludedFriends);
 
   if (Array.isArray(state.logs)) {
     renderLogs(state.logs);
@@ -337,6 +544,74 @@ async function sendCommand(payload) {
   activeTabId = tabId;
   await ensureContentScript(tabId);
   return chrome.tabs.sendMessage(tabId, payload);
+}
+
+async function saveAndSyncExcluded(nextList) {
+  excludedFriends = nextList;
+  await storageSet({ [EXCLUDED_STORAGE_KEY]: excludedFriends });
+  renderExcludedList(excludedFriends);
+
+  if (activeTabId) {
+    try {
+      const response = await sendCommand({
+        type: "SYNC_EXCLUDED",
+        excludedFriends
+      });
+      if (response?.state) {
+        updateUI(response.state);
+      }
+    } catch {
+      // Ignore if not on Facebook tab
+    }
+  }
+}
+
+async function excludeScannedFriend(friend) {
+  const normName = (friend.name || "").trim().toLowerCase();
+  const alreadySaved = excludedFriends.some(
+    (ex) => (ex.key && ex.key === friend.key) || (normName && ex.name.trim().toLowerCase() === normName)
+  );
+
+  let nextList = excludedFriends;
+  if (!alreadySaved) {
+    nextList = [
+      ...excludedFriends,
+      {
+        key: friend.key || null,
+        name: friend.name,
+        mutuals: friend.mutualCount,
+        addedAt: new Date().toISOString().slice(0, 10)
+      }
+    ];
+  }
+
+  latestMatchedFriends = latestMatchedFriends.filter((f) => f.key !== friend.key);
+  selectedMatchKeys.delete(friend.key);
+  knownMatchKeys.delete(friend.key);
+  renderMatchesList();
+
+  excludedFriends = nextList;
+  await storageSet({ [EXCLUDED_STORAGE_KEY]: excludedFriends });
+  renderExcludedList(excludedFriends);
+
+  if (activeTabId) {
+    try {
+      const response = await sendCommand({
+        type: "EXCLUDE_FRIEND",
+        friend
+      });
+      if (response?.state) {
+        updateUI(response.state);
+      }
+    } catch {
+      // Ignore if not on Facebook tab
+    }
+  }
+}
+
+async function removeExcludedFriend(index) {
+  const nextList = excludedFriends.filter((_, i) => i !== index);
+  await saveAndSyncExcluded(nextList);
 }
 
 async function persistSettings(patch, showSaved = false) {
@@ -485,7 +760,7 @@ settingMaxErrors.addEventListener("change", () => {
   );
 });
 
-clearHistoryBtn.addEventListener("click", async () => {
+async function handleClearHistory() {
   await storageSet({ [HISTORY_STORAGE_KEY]: [] });
   renderRemovedFriends([]);
   if (activeTabId) {
@@ -497,16 +772,59 @@ clearHistoryBtn.addEventListener("click", async () => {
     }
   }
   flashSavedPill();
-});
+}
+
+clearHistoryBtn.addEventListener("click", handleClearHistory);
+clearRemovedTabBtn.addEventListener("click", handleClearHistory);
 
 resetDefaultsBtn.addEventListener("click", async () => {
   await persistSettings({ ...DEFAULT_SETTINGS }, true);
 });
 
+tabMatchesBtn.addEventListener("click", () => switchTab("matches"));
+tabExcludedBtn.addEventListener("click", () => switchTab("excluded"));
 tabLogBtn.addEventListener("click", () => switchTab("log"));
 tabRemovedBtn.addEventListener("click", () => switchTab("removed"));
 
+selectAllBtn.addEventListener("click", () => {
+  selectedMatchKeys = new Set(latestMatchedFriends.map((f) => f.key));
+  renderMatchesList();
+});
+
+unselectAllBtn.addEventListener("click", () => {
+  selectedMatchKeys.clear();
+  renderMatchesList();
+});
+
+addExcludeForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const rawName = excludeNameInput.value.trim();
+  if (!rawName) return;
+
+  const norm = rawName.toLowerCase();
+  const exists = excludedFriends.some((ex) => ex.name.trim().toLowerCase() === norm);
+  if (!exists) {
+    const nextList = [
+      ...excludedFriends,
+      {
+        key: null,
+        name: rawName,
+        addedAt: new Date().toISOString().slice(0, 10)
+      }
+    ];
+    await saveAndSyncExcluded(nextList);
+  }
+  excludeNameInput.value = "";
+});
+
+clearExcludedBtn.addEventListener("click", async () => {
+  await saveAndSyncExcluded([]);
+});
+
 scrollBtn.addEventListener("click", async () => {
+  knownMatchKeys.clear();
+  selectedMatchKeys.clear();
+  switchTab("log");
   try {
     const response = await sendCommand({
       type: "SCROLL_MORE",
@@ -519,22 +837,44 @@ scrollBtn.addEventListener("click", async () => {
 });
 
 scanBtn.addEventListener("click", async () => {
+  knownMatchKeys.clear();
+  selectedMatchKeys.clear();
   try {
     const response = await sendCommand({
       type: "SCAN",
       settings: currentSettings
     });
     updateUI(response?.state);
+    if ((response?.state?.matchedFriends || []).length > 0) {
+      switchTab("matches");
+    }
   } catch (err) {
     appendLog(`[Error] ${err.message}`, "error");
   }
 });
 
 startBtn.addEventListener("click", async () => {
+  if (!currentSettings.dryRun && latestMatchedFriends.length > 0 && selectedMatchKeys.size === 0) {
+    switchTab("matches");
+    appendLog("No friends checked in Matches. Check at least one friend or click Select All.", "warn");
+    return;
+  }
+
+  const selectedKeys = Array.from(selectedMatchKeys);
+  const unselectedKeys = latestMatchedFriends
+    .filter((f) => !selectedMatchKeys.has(f.key))
+    .map((f) => f.key);
+
+  if (!currentSettings.dryRun) {
+    switchTab("log");
+  }
+
   try {
     const response = await sendCommand({
       type: "START",
-      settings: currentSettings
+      settings: currentSettings,
+      selectedKeys,
+      unselectedKeys
     });
     updateUI(response?.state);
   } catch (err) {
@@ -551,9 +891,11 @@ stopBtn.addEventListener("click", async () => {
   }
 });
 
-exportLogBtn.addEventListener("click", () => {
+function handleExportLog() {
   const logsText = (latestState?.logs || []).map((l) => l.text).join("\n");
   const historyToExport = latestState?.removedFriends || savedHistory || [];
+  const excludedToExport = latestState?.excludedFriends || excludedFriends || [];
+
   const removedText = historyToExport
     .map((r, i) => {
       const stamp = r.date ? `${r.date} ${r.time || ""}`.trim() : r.time || "";
@@ -561,7 +903,14 @@ exportLogBtn.addEventListener("click", () => {
     })
     .join("\n");
 
+  const excludedText = excludedToExport
+    .map((e, i) => `${i + 1}. ${e.name}${e.key ? ` (${e.key})` : ""}`)
+    .join("\n");
+
   const fullText = [
+    "=== EXCLUDED FRIENDS (PROTECTED) ===",
+    excludedText || "(none)",
+    "",
     "=== REMOVED FRIENDS HISTORY ===",
     removedText || "(none)",
     "",
@@ -576,7 +925,10 @@ exportLogBtn.addEventListener("click", () => {
   a.download = `facebook-friend-remover-log-${new Date().toISOString().slice(0, 10)}.txt`;
   a.click();
   URL.revokeObjectURL(url);
-});
+}
+
+exportLogBtn.addEventListener("click", handleExportLog);
+exportRemovedBtn.addEventListener("click", handleExportLog);
 
 clearLogBtn.addEventListener("click", async () => {
   logEl.textContent = "";
@@ -593,18 +945,27 @@ clearLogBtn.addEventListener("click", async () => {
 document.addEventListener("DOMContentLoaded", async () => {
   switchTab(activeTab);
 
-  const stored = await storageGet([SETTINGS_STORAGE_KEY, HISTORY_STORAGE_KEY]);
+  const stored = await storageGet([
+    SETTINGS_STORAGE_KEY,
+    HISTORY_STORAGE_KEY,
+    EXCLUDED_STORAGE_KEY
+  ]);
+
   if (stored[SETTINGS_STORAGE_KEY]) {
     currentSettings = normalizeSettings(stored[SETTINGS_STORAGE_KEY]);
   }
+  if (Array.isArray(stored[EXCLUDED_STORAGE_KEY])) {
+    excludedFriends = stored[EXCLUDED_STORAGE_KEY];
+  }
+  if (Array.isArray(stored[HISTORY_STORAGE_KEY])) {
+    savedHistory = stored[HISTORY_STORAGE_KEY];
+  }
+
   applySettingsToInputs(currentSettings);
   syncSettingsUI();
-
-  if (Array.isArray(stored[HISTORY_STORAGE_KEY])) {
-    renderRemovedFriends(stored[HISTORY_STORAGE_KEY]);
-  } else {
-    renderRemovedFriends([]);
-  }
+  renderExcludedList(excludedFriends);
+  renderRemovedFriends(savedHistory);
+  renderMatchesList();
 
   try {
     const response = await sendCommand({
@@ -613,7 +974,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
     updateUI(response?.state);
     if (!response?.state?.logs?.length) {
-      appendLog("Ready. Choose 0 mutuals or Less than N mutuals, then click Scan.");
+      appendLog("Ready. Scan friends, choose who to remove or exclude, then Start.");
     }
   } catch (err) {
     scrollBtn.disabled = true;
